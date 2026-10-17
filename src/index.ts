@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate } from "./domain";
+import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "./domain";
 
 export interface Env {
   DB: D1Database;
@@ -183,8 +183,8 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
         return;
       }
       if (user.conversation_state === "profile_lastPeriod") {
-        await env.DB.prepare("UPDATE users SET last_period_start = ?, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
-          .bind(value, user.id).run();
+        await env.DB.prepare("UPDATE users SET last_period_start = CASE WHEN last_period_start IS NULL OR last_period_start < ? THEN ? ELSE last_period_start END, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
+          .bind(value, value, user.id).run();
         await env.DB.prepare("INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)")
           .bind(crypto.randomUUID(), user.id, value).run();
         await sendMessage(env, chatId, `နောက်ဆုံးရာသီစတင်ရက် ${value} ကို သိမ်းပြီးပါပြီ။ ခန့်မှန်းချက်ကို စစ်ကြည့်နိုင်ပါပြီ။`, { reply_markup: mainKeyboard });
@@ -278,8 +278,8 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
         break;
       }
       const today = yangonToday();
-      if (today < open.start_date) {
-        await sendMessage(env, chatId, "စတင်ရက်ထက်စောတဲ့ ပြီးဆုံးရက် မဖြစ်နိုင်ပါ။", { reply_markup: mainKeyboard });
+      if (!isValidPeriodEndDate(open.start_date, today, today)) {
+        await sendMessage(env, chatId, "စတင်ရက်နဲ့ ပြီးဆုံးရက်ကို စစ်ဆေးမရပါ။ ရက်စွဲအချက်အလက်ကို ပြန်စစ်ပါ။", { reply_markup: mainKeyboard });
         break;
       }
       await env.DB.prepare("UPDATE period_logs SET end_date = ? WHERE id = ? AND user_id = ?")

@@ -23,13 +23,20 @@ Implemented in this starter:
 - Cloudflare D1 database: `her-days-db`
 - Groq integration is planned; no API key is required until that feature is implemented.
 
-## GitHub Actions setup
+## Deployment
 
-In repository **Settings → Secrets and variables → Actions**, add:
-- `CLOUDFLARE_ACCOUNT_ID`: your Cloudflare account ID
-- `CLOUDFLARE_API_TOKEN`: a least-privilege token with Workers Scripts edit and D1 edit permissions
+This repository uses Cloudflare Workers Builds for native Git-based deployment. The configured production branch is `main`; pushes to `main` trigger Cloudflare's build/deploy pipeline when the Worker is connected under **Workers & Pages → her-days-api → Settings → Builds**.
 
-Then push to `main` or run the workflow manually from the Actions tab.
+Before relying on automatic deployment, verify the latest build under **Workers & Pages → her-days-api → Builds**. This project does not require GitHub Actions for deployment.
+
+For a manual deployment from the project directory, use Wrangler:
+```bash
+npm install
+npm run typecheck
+npm test
+npx wrangler d1 migrations apply DB --remote
+npx wrangler deploy
+```
 
 ## Local development
 

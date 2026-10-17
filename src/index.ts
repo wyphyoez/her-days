@@ -265,7 +265,7 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
         await sendMessage(env, chatId, "ပြီးဆုံးရက်ထည့်ရန် မပြီးသေးတဲ့ ရာသီမှတ်တမ်း မရှိပါ။", { reply_markup: mainKeyboard });
         break;
       }
-      const today = new Date().toISOString().slice(0, 10);
+      const today = yangonToday();
       if (today < open.start_date) {
         await sendMessage(env, chatId, "စတင်ရက်ထက်စောတဲ့ ပြီးဆုံးရက် မဖြစ်နိုင်ပါ။", { reply_markup: mainKeyboard });
         break;

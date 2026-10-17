@@ -75,4 +75,34 @@ describe("Her days Worker", () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Unauthorized" });
   });
+  it("rejects invalid Telegram Mini App initData before database access", async () => {
+    const response = await app.request("/api/auth/telegram-webapp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ initData: "auth_date=1&user=%7B%22id%22%3A123456789%7D&hash=" + "a".repeat(64) })
+    }, {
+      APP_NAME: "Her days",
+      CORS_ORIGIN: "",
+      AI_ENABLED: "false",
+      TELEGRAM_BOT_TOKEN: "test-token",
+      DB: {} as D1Database
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Invalid or expired Telegram initData" });
+  });
+
+  it("reports missing Telegram authentication configuration", async () => {
+    const response = await app.request("/api/auth/telegram-webapp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ initData: "anything" })
+    }, {
+      APP_NAME: "Her days",
+      CORS_ORIGIN: "",
+      AI_ENABLED: "false",
+      DB: {} as D1Database
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Telegram authentication is not configured" });
+  });
 });

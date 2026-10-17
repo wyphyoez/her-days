@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate } from "../src/domain";
+import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "../src/domain";
 
 describe("date validation", () => {
   it("accepts valid ISO dates and rejects impossible dates", () => {
@@ -14,6 +14,13 @@ describe("date validation", () => {
     expect(isValidPeriodDate("2026-10-17", "2026-10-17")).toBe(true);
     expect(isValidPeriodDate("2026-10-18", "2026-10-17")).toBe(false);
     expect(isValidPeriodDate("not-a-date", "2026-10-17")).toBe(false);
+  });
+
+  it("validates period end dates against the start date and today", () => {
+    expect(isValidPeriodEndDate("2026-10-10", "2026-10-15", "2026-10-17")).toBe(true);
+    expect(isValidPeriodEndDate("2026-10-10", "2026-10-09", "2026-10-17")).toBe(false);
+    expect(isValidPeriodEndDate("2026-10-10", "2026-10-18", "2026-10-17")).toBe(false);
+    expect(isValidPeriodEndDate("invalid", "2026-10-15", "2026-10-17")).toBe(false);
   });
 });
 

@@ -17,13 +17,14 @@ export interface Env {
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.use("/api/*", async (c, next) => {
-  const origin = c.env.CORS_ORIGIN;
-  if (origin && origin !== "https://your-frontend.example") {
-    app.use("/api/*", cors({ origin, allowHeaders: ["Authorization", "Content-Type"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
-  }
-  await next();
-});
+app.use("/api/*", cors({
+  origin: (origin, c) => {
+    const allowed = c.env.CORS_ORIGIN;
+    return allowed && allowed !== "https://your-frontend.example" && origin === allowed ? origin : "";
+  },
+  allowHeaders: ["Authorization", "Content-Type"],
+  allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"]
+}));
 
 app.get("/", (c) => c.json({ name: c.env.APP_NAME || "Her days", status: "ok" }));
 app.get("/health", (c) => c.json({ ok: true, service: "her-days-api" }));

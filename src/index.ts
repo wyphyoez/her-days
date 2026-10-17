@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate } from "./domain";
 
 export interface Env {
   DB: D1Database;
@@ -96,26 +97,10 @@ async function registerBotCommands(env: Env) {
     ]
   });
 }
-function isoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
 function yangonToday(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit"
   }).format(new Date());
-}
-function validPeriodDate(value: string): boolean {
-  return isoDate(value) && value <= yangonToday();
-}
-function addDays(value: string, days: number): string {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-function daysBetween(start: string, end: string): number {
-  return Math.round((new Date(`${end}T00:00:00Z`).getTime() - new Date(`${start}T00:00:00Z`).getTime()) / 86400000);
 }
 async function ensureUser(env: Env, telegramUserId: number, name?: string) {
   const id = `tg:${telegramUserId}`;
@@ -157,11 +142,8 @@ async function predictions(env: Env, userId: string) {
   if (!user?.last_period_start) {
     return "ခန့်မှန်းချက်တွက်ရန် ပရိုဖိုင်ထဲမှာ နောက်ဆုံးရာသီစတင်ရက်ကို အရင်ထည့်ပါ။\n\n“👤 ပရိုဖိုင်” → “နောက်ဆုံးရာသီရက် ထည့်မယ်” ကိုနှိပ်ပါ။";
   }
-  const cycle = user.cycle_length_days || 28;
-  const nextPeriod = addDays(user.last_period_start, cycle);
-  const ovulation = addDays(nextPeriod, -14);
-  const fertileStart = addDays(ovulation, -5);
-  const fertileEnd = addDays(ovulation, 1);
+  const estimate = calculateCyclePredictions(user.last_period_start, user.cycle_length_days || 28);
+  const { nextPeriod, ovulation, fertileStart, fertileEnd } = estimate;
   return `📅 သင့်ခန့်မှန်းချက်\nနောက်ရာသီစတင်နိုင်သည့်ရက်: ${nextPeriod}\nခန့်မှန်း မျိုးဥကြွေရက်: ${ovulation}\nခန့်မှန်း fertile window: ${fertileStart} မှ ${fertileEnd}\n\nဤရက်များသည် ယခင်မှတ်တမ်းအပေါ်အခြေခံသည့် ခန့်မှန်းချက်သာဖြစ်ပြီး မမှန်နိုင်ပါ။ ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။ စက်ဝန်းမမှန်ပါက ခန့်မှန်းချက် ပိုမိုမတိကျနိုင်ပါ။`;
 }
 
@@ -196,7 +178,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
       return;
     }
     if (user.conversation_state === "profile_lastPeriod" || user.conversation_state === "period_start") {
-      if (!validPeriodDate(value)) {
+      if (!isValidPeriodDate(value, yangonToday())) {
         await sendMessage(env, chatId, "အတိတ် သို့မဟုတ် ယနေ့ရက်စွဲကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-17", { reply_markup: mainKeyboard });
         return;
       }
@@ -209,8 +191,8 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
       } else {
         await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
           .bind(crypto.randomUUID(), user.id, value).run();
-        await env.DB.prepare("UPDATE users SET last_period_start = ?, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
-          .bind(value, user.id).run();
+        await env.DB.prepare("UPDATE users SET last_period_start = CASE WHEN last_period_start IS NULL OR last_period_start < ? THEN ? ELSE last_period_start END, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
+          .bind(value, value, user.id).run();
         await sendMessage(env, chatId, `ရာသီစတင်ရက် ${value} ကို မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboard });
       }
       return;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "../src/domain";
+import { addDays, calculateCyclePredictions, daysBetween, estimateCycleLength, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "../src/domain";
 
 describe("date validation", () => {
   it("accepts valid ISO dates and rejects impossible dates", () => {
@@ -44,5 +44,24 @@ describe("cycle date calculations", () => {
 
   it("calculates day differences accurately", () => {
     expect(daysBetween("2026-10-01", "2026-10-17")).toBe(16);
+  });
+
+  it("uses the median of recent valid cycle intervals", () => {
+    expect(estimateCycleLength(
+      ["2026-10-01", "2026-09-03", "2026-08-06", "2026-07-09"],
+      30
+    )).toBe(28);
+  });
+
+  it("falls back to profile cycle length when history has no valid intervals", () => {
+    expect(estimateCycleLength(["2026-10-01"], 31)).toBe(31);
+    expect(estimateCycleLength(["2026-10-01", "2026-10-05"], 31)).toBe(31);
+  });
+
+  it("ignores duplicate and invalid period start dates", () => {
+    expect(estimateCycleLength(
+      ["2026-10-01", "2026-10-01", "invalid", "2026-09-03"],
+      29
+    )).toBe(28);
   });
 });

@@ -46,7 +46,7 @@ const mainKeyboard = {
   keyboard: [
     [{ text: "👤 ပရိုဖိုင်" }, { text: "🩸 ရာသီမှတ်တမ်း" }],
     [{ text: "📅 ခန့်မှန်းချက်" }, { text: "💬 အကူအညီ" }],
-    [{ text: "🔒 Privacy" }]
+    [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -82,6 +82,19 @@ async function sendMessage(env: Env, chatId: number, text: string, extra: Record
 }
 async function answerCallback(env: Env, callbackId: string, text?: string) {
   return telegram(env, "answerCallbackQuery", { callback_query_id: callbackId, text });
+}
+async function registerBotCommands(env: Env) {
+  return telegram(env, "setMyCommands", {
+    commands: [
+      { command: "start", description: "Bot ကို စတင်အသုံးပြုရန်" },
+      { command: "help", description: "အသုံးပြုနည်း ကြည့်ရန်" },
+      { command: "profile", description: "ပရိုဖိုင် ကြည့်ရန်" },
+      { command: "period", description: "ရာသီမှတ်တမ်း ဖွင့်ရန်" },
+      { command: "predictions", description: "ခန့်မှန်းချက် ကြည့်ရန်" },
+      { command: "privacy", description: "ကိုယ်ရေးအချက်အလက် မူဝါဒ" },
+      { command: "cancel", description: "လက်ရှိလုပ်ဆောင်ချက် ပယ်ဖျက်ရန်" }
+    ]
+  });
 }
 function isoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -160,8 +173,8 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
   }
   const value = text.trim();
   const mainMenuActions = new Set([
-    "/start", "/help", "/profile", "/period", "/predictions", "/privacy",
-    "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy"
+    "/start", "/help", "/profile", "/period", "/predictions", "/privacy", "/cancel",
+    "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy", "❌ ပယ်ဖျက်မယ်"
   ]);
   // A main-menu action must cancel any pending text-input flow first.
   if (user.conversation_state && mainMenuActions.has(value)) {
@@ -204,7 +217,16 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     }
   }
 
+  if (value === "/cancel" || value === "❌ ပယ်ဖျက်မယ်") {
+    await setState(env, user.id, null);
+    await sendMessage(env, chatId, "လက်ရှိလုပ်ဆောင်ချက်ကို ပယ်ဖျက်လိုက်ပါပြီ။ Menu ကနေ ပြန်ရွေးနိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+    return;
+  }
   if (value === "/start" || value === "/help" || value === "💬 အကူအညီ") {
+    if (value === "/start") {
+      try { await registerBotCommands(env); }
+      catch (error) { console.error("Telegram command menu setup failed", error instanceof Error ? error.name : "UnknownError"); }
+    }
     await sendMessage(env, chatId,
       "မင်္ဂလာပါ။ Her days မှ ကြိုဆိုပါတယ်။\n\n👤 ပရိုဖိုင် — cycle နဲ့ ရာသီအချက်အလက် ပြင်ဆင်ရန်\n🩸 ရာသီမှတ်တမ်း — ရာသီစတင်/ပြီးဆုံးရက် မှတ်ရန်\n📅 ခန့်မှန်းချက် — နောက်ရာသီနဲ့ fertile window ကို ခန့်မှန်းရန်\n\nအခု MVP မှာ Profile, Period Tracking နဲ့ Predictions ကိုပဲ လုပ်ဆောင်နိုင်ပါတယ်။ AI အဖြေထုတ်ပေးမှုကို သီးခြား consent နဲ့ နောက်အဆင့်မှာ ချိတ်ဆက်ပါမယ်။",
       { reply_markup: mainKeyboard });

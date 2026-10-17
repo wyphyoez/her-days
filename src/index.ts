@@ -389,7 +389,7 @@ async function verifyTelegramInitData(initData: string, botToken: string): Promi
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
-  const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData").buffer as ArrayBuffer, botToken);
+  const secretKey = await hmacSha256(new TextEncoder().encode(botToken).buffer as ArrayBuffer, "WebAppData");
   const calculatedHash = bytesToHex(new Uint8Array(await hmacSha256(secretKey, checkString)));
   if (!constantTimeEqual(calculatedHash, suppliedHash.toLowerCase())) return null;
   return Object.fromEntries(entries);

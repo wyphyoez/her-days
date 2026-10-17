@@ -355,11 +355,12 @@ type JsonErrorStatus = 400 | 401 | 404 | 409 | 500 | 503;
 function jsonError(c: AppContext, status: JsonErrorStatus, error: string) {
   return c.json({ error }, status);
 }
-async function hmacSha256(key: ArrayBuffer | Uint8Array, value: string): Promise<Uint8Array> {
+async function hmacSha256(key: ArrayBuffer, value: string): Promise<ArrayBuffer> {
   const cryptoKey = await crypto.subtle.importKey(
     "raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
   );
-  return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(value)));
+  const data = new TextEncoder().encode(value);
+  return crypto.subtle.sign("HMAC", cryptoKey, data.buffer as ArrayBuffer);
 }
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
@@ -367,7 +368,8 @@ function bytesToHex(bytes: Uint8Array): string {
 async function verifyTelegramInitData(initData: string, botToken: string): Promise<Record<string, string> | null> {
   if (initData.length > 8192) return null;
   const params = new URLSearchParams(initData);
-  const entries = Array.from(params.entries());
+  const entries: [string, string][] = [];
+  params.forEach((value, key) => entries.push([key, value]));
   if (params.getAll("hash").length !== 1 || entries.some(([key]) => key === "signature")) return null;
   const suppliedHash = params.get("hash") || "";
   if (!/^[a-f0-9]{64}$/i.test(suppliedHash)) return null;
@@ -387,8 +389,8 @@ async function verifyTelegramInitData(initData: string, botToken: string): Promi
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
-  const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData"), botToken);
-  const calculatedHash = bytesToHex(await hmacSha256(secretKey, checkString));
+  const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData").buffer as ArrayBuffer, botToken);
+  const calculatedHash = bytesToHex(new Uint8Array(await hmacSha256(secretKey, checkString)));
   if (!constantTimeEqual(calculatedHash, suppliedHash.toLowerCase())) return null;
   return Object.fromEntries(entries);
 }

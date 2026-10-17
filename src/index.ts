@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { addDays, calculateCyclePredictions, daysBetween, estimateCycleLength, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "./domain";
 
@@ -30,6 +30,7 @@ type TelegramCallback = {
 };
 type TelegramUpdate = { message?: TelegramMessage; callback_query?: TelegramCallback };
 
+type AppContext = Context<{ Bindings: Env }>;
 const app = new Hono<{ Bindings: Env }>();
 
 app.use("/api/*", cors({
@@ -350,10 +351,10 @@ async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
-function jsonError(c: any, status: number, error: string) {
+function jsonError(c: AppContext, status: number, error: string) {
   return c.json({ error }, status);
 }
-async function apiUserId(c: any): Promise<string | null> {
+async function apiUserId(c: AppContext): Promise<string | null> {
   const header = c.req.header("Authorization") || "";
   const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(header);
   if (!match) return null;

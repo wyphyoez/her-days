@@ -351,7 +351,8 @@ async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
-function jsonError(c: AppContext, status: number, error: string) {
+type JsonErrorStatus = 400 | 401 | 404 | 409 | 500 | 503;
+function jsonError(c: AppContext, status: JsonErrorStatus, error: string) {
   return c.json({ error }, status);
 }
 async function apiUserId(c: AppContext): Promise<string | null> {

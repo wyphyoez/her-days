@@ -2,6 +2,10 @@
 
 Cloudflare Workers + TypeScript + Hono starter for a Burmese-language period and pregnancy tracking Telegram bot.
 
+## Cloudflare Git integration
+
+This repository is connected to Cloudflare Workers Builds. Commits pushed to `main` should trigger Cloudflare's native build and deployment pipeline.
+
 ## Current repository status
 
 Implemented in this starter:

@@ -159,7 +159,15 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     return;
   }
   const value = text.trim();
-  if (user.conversation_state) {
+  const mainMenuActions = new Set([
+    "/start", "/help", "/profile", "/period", "/predictions", "/privacy",
+    "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy"
+  ]);
+  // A main-menu action must cancel any pending text-input flow first.
+  if (user.conversation_state && mainMenuActions.has(value)) {
+    await setState(env, user.id, null);
+  }
+  if (user.conversation_state && !mainMenuActions.has(value)) {
     if (user.conversation_state === "profile_cycle" || user.conversation_state === "profile_period_length") {
       const number = Number(value);
       const min = user.conversation_state === "profile_cycle" ? 15 : 1;
@@ -186,7 +194,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
           .bind(crypto.randomUUID(), user.id, value).run();
         await sendMessage(env, chatId, `နောက်ဆုံးရာသီစတင်ရက် ${value} ကို သိမ်းပြီးပါပြီ။ ခန့်မှန်းချက်ကို စစ်ကြည့်နိုင်ပါပြီ။`, { reply_markup: mainKeyboard });
       } else {
-        await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)")
+        await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
           .bind(crypto.randomUUID(), user.id, value).run();
         await env.DB.prepare("UPDATE users SET last_period_start = ?, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
           .bind(value, user.id).run();

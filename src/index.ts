@@ -590,6 +590,61 @@ app.delete("/api/periods/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+
+/** Export the authenticated user's own records only. */
+app.get("/api/export", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  try {
+    const profile = await c.env.DB.prepare(
+      "SELECT id, display_name, timezone, mode, date_of_birth, cycle_length_days, period_length_days, last_period_start, estimated_due_date, created_at, updated_at FROM users WHERE id = ?"
+    ).bind(userId).first();
+    if (!profile) return jsonError(c, 404, "Profile not found");
+    const periods = await c.env.DB.prepare(
+      "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE user_id = ? ORDER BY start_date DESC"
+    ).bind(userId).all();
+    const pregnancy = await c.env.DB.prepare(
+      "SELECT due_date, last_period_start, notes, created_at, updated_at FROM pregnancy_logs WHERE user_id = ?"
+    ).bind(userId).first();
+    const partnerLinks = await c.env.DB.prepare(
+      "SELECT status, share_period_data, created_at, accepted_at FROM partner_links WHERE owner_user_id = ? OR partner_user_id = ?"
+    ).bind(userId, userId).all();
+    return c.json({
+      exportedAt: new Date().toISOString(),
+      profile,
+      periods: periods.results,
+      pregnancy: pregnancy || null,
+      partnerLinks: partnerLinks.results
+    }, 200, { "Content-Disposition": 'attachment; filename="her-days-data-export.json"' });
+  } catch (error) {
+    console.error("Data export failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonError(c, 500, "Could not export user data");
+  }
+});
+
+/**
+ * Permanently deletes the authenticated account and FK-cascaded records.
+ * Requires an explicit confirmation phrase to reduce accidental deletion.
+ */
+app.delete("/api/account", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body) || body.confirm !== "DELETE MY DATA") {
+    return jsonError(c, 400, 'To permanently delete your account, send {"confirm":"DELETE MY DATA"}');
+  }
+  try {
+    const result = await c.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
+    if (!result.meta.changes) return jsonError(c, 404, "Profile not found");
+    // auth_tokens and health records are removed by their foreign-key cascades.
+    return c.json({ ok: true, message: "Account and associated records deleted" });
+  } catch (error) {
+    console.error("Account deletion failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonError(c, 500, "Could not delete account");
+  }
+});
+
 app.post("/api/auth/revoke", async (c) => {
   const header = c.req.header("Authorization") || "";
   const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(header);

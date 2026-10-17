@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate } from "../src/domain";
+
+describe("date validation", () => {
+  it("accepts valid ISO dates and rejects impossible dates", () => {
+    expect(isIsoDate("2026-10-17")).toBe(true);
+    expect(isIsoDate("2026-02-29")).toBe(false);
+    expect(isIsoDate("2026-13-01")).toBe(false);
+    expect(isIsoDate("17-10-2026")).toBe(false);
+  });
+
+  it("allows dates up to today and rejects future dates", () => {
+    expect(isValidPeriodDate("2026-10-16", "2026-10-17")).toBe(true);
+    expect(isValidPeriodDate("2026-10-17", "2026-10-17")).toBe(true);
+    expect(isValidPeriodDate("2026-10-18", "2026-10-17")).toBe(false);
+    expect(isValidPeriodDate("not-a-date", "2026-10-17")).toBe(false);
+  });
+});
+
+describe("cycle date calculations", () => {
+  it("adds days across month and year boundaries", () => {
+    expect(addDays("2026-12-30", 4)).toBe("2027-01-03");
+  });
+
+  it("calculates expected dates for a 28-day cycle", () => {
+    expect(calculateCyclePredictions("2026-10-01", 28)).toEqual({
+      nextPeriod: "2026-10-29",
+      ovulation: "2026-10-15",
+      fertileStart: "2026-10-10",
+      fertileEnd: "2026-10-16"
+    });
+  });
+
+  it("falls back to a safe default for an invalid cycle length", () => {
+    expect(calculateCyclePredictions("2026-10-01", 0).nextPeriod).toBe("2026-10-29");
+  });
+
+  it("calculates day differences accurately", () => {
+    expect(daysBetween("2026-10-01", "2026-10-17")).toBe(16);
+  });
+});

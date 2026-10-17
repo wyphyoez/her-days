@@ -1,0 +1,20 @@
+name = "her-days-api"
+main = "src/index.ts"
+compatibility_date = "2026-10-17"
+workers_dev = true
+
+[vars]
+APP_NAME = "Her days"
+GROQ_MODEL = "llama-3.1-8b-instant"
+CORS_ORIGIN = "https://your-frontend.example"
+AI_ENABLED = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "her-days-db"
+database_id = "b61cb19a-7008-44d6-9d60-e23f11b96810"
+migrations_dir = "migrations"
+
+# Set with wrangler secret put; never commit actual values.
+# AUTH_BOOTSTRAP_SECRET, GROQ_API_KEY_1..5
+# TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET

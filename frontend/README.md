@@ -36,6 +36,10 @@ The Mini App login endpoint verifies the Telegram-provided `initData` using `TEL
 
 After Pages is deployed, configure the bot's menu button in BotFather to open the exact Pages URL as a Web App. The app must be opened inside Telegram so `Telegram.WebApp.initData` is available. A normal browser visit intentionally does not authenticate.
 
+## Deployment note
+
+The Pages project watches repository changes on `main`; its root directory is `frontend`.
+
 ## Current frontend features
 
 - Telegram Mini App authentication and short-lived in-tab session token

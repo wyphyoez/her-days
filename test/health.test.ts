@@ -40,4 +40,39 @@ describe("Her days Worker", () => {
     });
     expect(response.status).toBe(401);
   });
+  it("protects profile, period, export, and deletion APIs", async () => {
+    const env = {
+      APP_NAME: "Her days",
+      CORS_ORIGIN: "",
+      AI_ENABLED: "false",
+      DB: {} as D1Database
+    };
+    const requests = [
+      app.request("/api/profile", {}, env),
+      app.request("/api/periods", {}, env),
+      app.request("/api/export", {}, env),
+      app.request("/api/account", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: "DELETE MY DATA" }) }, env)
+    ];
+    const responses = await Promise.all(requests);
+    for (const response of responses) {
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "Unauthorized" });
+    }
+  });
+
+  it("rejects bootstrap requests without the configured secret", async () => {
+    const response = await app.request("/api/auth/bootstrap", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ telegramUserId: "123456789" })
+    }, {
+      APP_NAME: "Her days",
+      CORS_ORIGIN: "",
+      AI_ENABLED: "false",
+      AUTH_BOOTSTRAP_SECRET: "server-only-secret",
+      DB: {} as D1Database
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+  });
 });

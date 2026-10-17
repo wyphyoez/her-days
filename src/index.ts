@@ -175,8 +175,8 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
       return;
     }
     if (user.conversation_state === "profile_lastPeriod" || user.conversation_state === "period_start") {
-      if (!isoDate(value)) {
-        await sendMessage(env, chatId, "ရက်စွဲကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-17", { reply_markup: mainKeyboard });
+      if (!validPeriodDate(value)) {
+        await sendMessage(env, chatId, "အတိတ် သို့မဟုတ် ယနေ့ရက်စွဲကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-17", { reply_markup: mainKeyboard });
         return;
       }
       if (user.conversation_state === "profile_lastPeriod") {

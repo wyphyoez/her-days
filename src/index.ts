@@ -355,6 +355,55 @@ type JsonErrorStatus = 400 | 401 | 404 | 409 | 500 | 503;
 function jsonError(c: AppContext, status: JsonErrorStatus, error: string) {
   return c.json({ error }, status);
 }
+async function hmacSha256(key: ArrayBuffer | Uint8Array, value: string): Promise<Uint8Array> {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(value)));
+}
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function verifyTelegramInitData(initData: string, botToken: string): Promise<Record<string, string> | null> {
+  if (initData.length > 8192) return null;
+  const params = new URLSearchParams(initData);
+  const entries = Array.from(params.entries());
+  if (params.getAll("hash").length !== 1 || entries.some(([key]) => key === "signature")) return null;
+  const suppliedHash = params.get("hash") || "";
+  if (!/^[a-f0-9]{64}$/i.test(suppliedHash)) return null;
+  const authDates = params.getAll("auth_date");
+  if (authDates.length !== 1 || !/^\d{10}$/.test(authDates[0])) return null;
+  const authTime = Number(authDates[0]);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(authTime) || authTime > now + 30 || now - authTime > 86400) return null;
+  const userValues = params.getAll("user");
+  if (userValues.length !== 1) return null;
+  let user: unknown;
+  try { user = JSON.parse(userValues[0]); } catch { return null; }
+  if (!isPlainObject(user) || !Number.isSafeInteger(user.id) || Number(user.id) <= 0) return null;
+  const checkString = entries
+    .filter(([key]) => key !== "hash")
+    .map(([key, value]) => [key, value] as [string, string])
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\\n");
+  const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData"), botToken);
+  const calculatedHash = bytesToHex(await hmacSha256(secretKey, checkString));
+  if (!constantTimeEqual(calculatedHash, suppliedHash.toLowerCase())) return null;
+  return Object.fromEntries(entries);
+}
+async function createBearerToken(env: Env, userId: string): Promise<{ token: string; expiresAt: string }> {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const token = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  const tokenHash = await sha256Hex(token);
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  await env.DB.prepare(
+    "INSERT INTO auth_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
+  ).bind(tokenHash, userId, expiresAt).run();
+  return { token, expiresAt };
+}
 async function apiUserId(c: AppContext): Promise<string | null> {
   const header = c.req.header("Authorization") || "";
   const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(header);
@@ -403,19 +452,46 @@ app.post("/api/auth/bootstrap", async (c) => {
         "UPDATE users SET display_name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?"
       ).bind(displayName.trim(), id).run();
     }
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    let binary = "";
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    const token = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-    const tokenHash = await sha256Hex(token);
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    await c.env.DB.prepare(
-      "INSERT INTO auth_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
-    ).bind(tokenHash, id, expiresAt).run();
-    return c.json({ token, tokenType: "Bearer", expiresAt }, 201);
+    const issued = await createBearerToken(c.env, id);
+    return c.json({ ...issued, tokenType: "Bearer" }, 201);
   } catch (error) {
     console.error("Auth bootstrap failed", error instanceof Error ? error.name : "UnknownError");
     return jsonError(c, 500, "Could not create authentication token");
+  }
+});
+
+
+/**
+ * Telegram Mini App sign-in. The client sends raw Telegram.WebApp.initData;
+ * identity fields from the client must never be trusted without this HMAC check.
+ */
+app.post("/api/auth/telegram-webapp", async (c) => {
+  if (!c.env.TELEGRAM_BOT_TOKEN) return jsonError(c, 503, "Telegram authentication is not configured");
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body) || typeof body.initData !== "string") {
+    return jsonError(c, 400, "initData string is required");
+  }
+  try {
+    const verified = await verifyTelegramInitData(body.initData, c.env.TELEGRAM_BOT_TOKEN);
+    if (!verified) return jsonError(c, 401, "Invalid or expired Telegram initData");
+    const user = JSON.parse(verified.user) as { id: number; first_name?: string };
+    const telegramUserId = String(user.id);
+    const id = `tg:${telegramUserId}`;
+    const displayName = typeof user.first_name === "string" ? user.first_name.slice(0, 80) : null;
+    await c.env.DB.prepare(
+      "INSERT OR IGNORE INTO users (id, telegram_user_id, display_name) VALUES (?, ?, ?)"
+    ).bind(id, telegramUserId, displayName).run();
+    if (displayName) {
+      await c.env.DB.prepare(
+        "UPDATE users SET display_name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?"
+      ).bind(displayName, id).run();
+    }
+    const issued = await createBearerToken(c.env, id);
+    return c.json({ ...issued, tokenType: "Bearer" }, 201);
+  } catch (error) {
+    console.error("Telegram WebApp authentication failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonError(c, 500, "Could not authenticate Telegram user");
   }
 });
 

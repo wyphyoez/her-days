@@ -563,6 +563,31 @@ app.patch("/api/profile", async (c) => {
   }
 });
 
+
+app.get("/api/predictions", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  const user = await c.env.DB.prepare(
+    "SELECT cycle_length_days, last_period_start FROM users WHERE id = ?"
+  ).bind(userId).first<{ cycle_length_days: number; last_period_start: string | null }>();
+  if (!user) return jsonError(c, 404, "Profile not found");
+  if (!user.last_period_start) {
+    return c.json({ available: false, message: "ခန့်မှန်းချက်တွက်ရန် နောက်ဆုံးရာသီစတင်ရက်ကို အရင်ထည့်ပါ။" });
+  }
+  const history = await c.env.DB.prepare(
+    "SELECT start_date FROM period_logs WHERE user_id = ? ORDER BY start_date DESC LIMIT 7"
+  ).bind(userId).all<{ start_date: string }>();
+  const starts = [user.last_period_start, ...(history.results || []).map(row => row.start_date)];
+  const cycleLength = estimateCycleLength(starts, user.cycle_length_days || 28);
+  const estimate = calculateCyclePredictions(user.last_period_start, cycleLength);
+  return c.json({
+    available: true,
+    cycleLengthDays: cycleLength,
+    ...estimate,
+    disclaimer: "ခန့်မှန်းချက်သာဖြစ်ပြီး မမှန်နိုင်ပါ။ ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။"
+  });
+});
+
 app.get("/api/periods", async (c) => {
   const userId = await apiUserId(c);
   if (!userId) return jsonError(c, 401, "Unauthorized");

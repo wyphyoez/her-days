@@ -1,0 +1,336 @@
+(() => {
+  "use strict";
+  const API_BASE = "https://her-days-api.wyphyoez.workers.dev";
+  const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  const $ = (id) => document.getElementById(id);
+  const state = { token: "", profile: null, periods: [], predictions: null, busy: false };
+  const tokenKey = "her-days-session-token";
+  let toastTimer;
+
+  function setStatus(text, kind) {
+    const el = $("connection-status");
+    el.innerHTML = '<span class="status-dot"></span> ' + escapeHtml(text);
+    el.className = "status-pill" + (kind ? " " + kind : "");
+  }
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  }
+  function showToast(message) {
+    const el = $("toast");
+    el.textContent = message;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+  }
+  function showError(id, message) {
+    const el = $(id);
+    el.textContent = message;
+    el.classList.remove("hidden");
+  }
+  function clearError(id) {
+    const el = $(id);
+    el.textContent = "";
+    el.classList.add("hidden");
+  }
+  function openModal(id) {
+    clearError(id === "profile-modal" ? "profile-form-error" : "period-form-error");
+    $(id).classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+  }
+  function closeModal(id) {
+    $(id).classList.add("hidden");
+    document.body.style.overflow = "";
+  }
+  function setBusy(form, busy, label) {
+    const button = form.querySelector('button[type="submit"]');
+    if (!button.dataset.originalText) button.dataset.originalText = button.textContent;
+    button.disabled = busy;
+    button.textContent = busy ? label : button.dataset.originalText;
+  }
+  function dateToday() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  }
+  function formatDate(value) {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "မထည့်ရသေး";
+    const [year, month, day] = value.split("-").map(Number);
+    return new Intl.DateTimeFormat("my-MM", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, day, 12)));
+  }
+  function showNotice() {
+    $("loading-view").classList.add("hidden");
+    $("app-view").classList.add("hidden");
+    $("bottom-nav").classList.add("hidden");
+    $("telegram-required").classList.remove("hidden");
+    setStatus("Telegram လိုအပ်သည်", "error");
+  }
+  async function api(path, options = {}) {
+    const headers = { "Accept": "application/json", ...(options.headers || {}) };
+    if (state.token) headers.Authorization = "Bearer " + state.token;
+    if (options.body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(API_BASE + path, { ...options, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body) });
+    let payload = {};
+    try { payload = await response.json(); } catch (_) { /* handled below */ }
+    if (response.status === 401 && path !== "/api/auth/telegram-webapp") {
+      state.token = "";
+      sessionStorage.removeItem(tokenKey);
+    }
+    if (!response.ok) throw new Error(payload.error || payload.message || ("Request failed (" + response.status + ")"));
+    return payload;
+  }
+  async function authenticate() {
+    if (!tg || !tg.initData) {
+      showNotice();
+      return false;
+    }
+    tg.ready();
+    if (typeof tg.expand === "function") tg.expand();
+    if (tg.themeParams && tg.colorScheme === "dark") {
+      // Keep the approved light palette for predictable health-data readability.
+    }
+    const saved = sessionStorage.getItem(tokenKey);
+    if (saved) {
+      state.token = saved;
+      try {
+        await api("/api/profile");
+        return true;
+      } catch (_) {
+        state.token = "";
+        sessionStorage.removeItem(tokenKey);
+      }
+    }
+    const result = await api("/api/auth/telegram-webapp", { method: "POST", body: { initData: tg.initData } });
+    if (!result.token) throw new Error("Authentication token မရရှိပါ။");
+    state.token = result.token;
+    sessionStorage.setItem(tokenKey, result.token);
+    return true;
+  }
+  async function loadData() {
+    const [profileResult, periodResult, predictionResult] = await Promise.allSettled([
+      api("/api/profile"),
+      api("/api/periods?limit=50"),
+      api("/api/predictions")
+    ]);
+    if (profileResult.status !== "fulfilled") throw profileResult.reason;
+    state.profile = profileResult.value.profile;
+    state.periods = periodResult.status === "fulfilled" ? (periodResult.value.periods || []) : [];
+    state.predictions = predictionResult.status === "fulfilled" ? predictionResult.value : null;
+    renderProfile();
+    renderPeriods();
+    renderPredictions();
+    $("loading-view").classList.add("hidden");
+    $("telegram-required").classList.add("hidden");
+    $("app-view").classList.remove("hidden");
+    $("bottom-nav").classList.remove("hidden");
+    setStatus("ချိတ်ဆက်ပြီး", "online");
+    if (periodResult.status === "rejected") showToast("ရာသီမှတ်တမ်းကို ဖတ်မရပါ။ ပြန်စမ်းကြည့်ပါ။");
+    if (predictionResult.status === "rejected") showToast("ခန့်မှန်းချက်ကို ယခု မရရှိနိုင်သေးပါ။");
+  }
+  function renderProfile() {
+    const p = state.profile || {};
+    const name = p.display_name || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) || "မင်္ဂလာပါ";
+    $("welcome-title").textContent = name + " ရေ ♡";
+    $("profile-name").textContent = p.display_name || "မသတ်မှတ်ရသေး";
+    $("profile-cycle").textContent = (p.cycle_length_days || 28) + " ရက်";
+    $("cycle-length").textContent = (p.cycle_length_days || 28) + " ရက်";
+    $("last-period").textContent = formatDate(p.last_period_start);
+    $("cycle-hint").textContent = p.last_period_start ? "မှတ်တမ်းတွေကို ပုံမှန်ထည့်ပေးရင် ခန့်မှန်းချက် ပိုအထောက်အကူဖြစ်နိုင်ပါတယ်။" : "ခန့်မှန်းချက်ရဖို့ နောက်ဆုံးရာသီစတင်ရက်ကို ထည့်ပါ။";
+  }
+  function renderPredictions() {
+    const p = state.predictions;
+    if (!p || !p.available) {
+      $("prediction-card").innerHTML = '<div class="empty-state"><span class="empty-icon">✧</span><p>' + escapeHtml((p && p.message) || "ခန့်မှန်းချက်ကြည့်ဖို့ ရာသီစတင်ရက်ကို အရင်ထည့်ပါ။") + '</p><button id="prediction-profile-button" class="button button-primary" type="button">ရက်ထည့်ရန်</button></div>';
+      $("prediction-profile-button").addEventListener("click", openProfileModal);
+      return;
+    }
+    const items = [
+      ["နောက်ရာသီ ခန့်မှန်းရက်", p.nextPeriod],
+      ["မျိုးဥကြွေ ခန့်မှန်းရက်", p.ovulation],
+      ["Fertile window စတင်", p.fertileStart],
+      ["Fertile window ပြီးဆုံး", p.fertileEnd]
+    ];
+    $("prediction-card").innerHTML = '<div class="prediction-grid">' + items.map(([label, value]) => '<div class="prediction-item"><span class="prediction-label">' + escapeHtml(label) + '</span><strong class="prediction-date">' + escapeHtml(formatDate(value)) + '</strong></div>').join("") + '</div><p class="prediction-foot">တွက်ချက်ရာတွင် သုံးထားသော cycle length: ' + escapeHtml(p.cycleLengthDays) + ' ရက်</p>';
+  }
+  function renderPeriods() {
+    const container = $("period-list");
+    if (!state.periods.length) {
+      container.innerHTML = '<div class="empty-state"><span class="empty-icon">♡</span><p>မှတ်တမ်း မရှိသေးပါ။ ပထမဆုံးရက်ကို မှတ်ထားလိုက်ပါ။</p></div>';
+      return;
+    }
+    container.innerHTML = state.periods.map(period => {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(period.start_date) ? period.start_date.slice(8, 10) : "—";
+      const month = /^\d{4}-\d{2}-\d{2}$/.test(period.start_date) ? period.start_date.slice(5, 7) : "";
+      const flow = ({ light: "နည်း", medium: "ပုံမှန်", heavy: "များ" })[period.flow] || "ပမာဏ မရွေးရသေး";
+      let notes = period.notes || "";
+      try {
+        if (period.symptoms_json && period.symptoms_json !== "[]") {
+          const symptoms = JSON.parse(period.symptoms_json);
+          if (Array.isArray(symptoms) && symptoms.length) notes = [notes, symptoms.join("၊ ")].filter(Boolean).join(" · ");
+        }
+      } catch (_) {}
+      return '<article class="period-item"><div class="period-date-icon"><strong>' + escapeHtml(day) + '</strong><span>' + escapeHtml(month) + '</span></div><div class="period-info"><strong>' + escapeHtml(formatDate(period.start_date)) + '</strong><p>' + escapeHtml(flow) + (period.end_date ? " · ပြီးဆုံး " + escapeHtml(formatDate(period.end_date)) : "") + '</p>' + (notes ? '<p>' + escapeHtml(notes) + '</p>' : '') + '</div><div class="period-actions"><button class="mini-button" type="button" data-delete-period="' + escapeHtml(period.id) + '" aria-label="မှတ်တမ်းဖျက်ရန်">×</button></div></article>';
+    }).join("");
+  }
+  function openProfileModal() {
+    const p = state.profile || {};
+    $("display-name-input").value = p.display_name || "";
+    $("cycle-length-input").value = p.cycle_length_days || 28;
+    $("period-length-input").value = p.period_length_days || 5;
+    $("last-period-input").value = p.last_period_start || "";
+    $("last-period-input").max = dateToday();
+    openModal("profile-modal");
+  }
+  function openPeriodModal() {
+    $("period-form").reset();
+    $("period-start-input").max = dateToday();
+    $("period-end-input").max = dateToday();
+    $("period-start-input").value = state.profile && state.profile.last_period_start || dateToday();
+    openModal("period-modal");
+  }
+  async function refreshAll() {
+    await loadData();
+  }
+  async function submitProfile(event) {
+    event.preventDefault();
+    clearError("profile-form-error");
+    const form = $("profile-form");
+    setBusy(form, true, "သိမ်းနေသည်…");
+    const body = {
+      displayName: $("display-name-input").value.trim() || null,
+      cycleLengthDays: Number($("cycle-length-input").value),
+      periodLengthDays: Number($("period-length-input").value)
+    };
+    const lastPeriodStart = $("last-period-input").value;
+    if (lastPeriodStart) body.lastPeriodStart = lastPeriodStart;
+    try {
+      await api("/api/profile", { method: "PATCH", body });
+      if (lastPeriodStart) {
+        const existing = state.periods.some(item => item.start_date === lastPeriodStart);
+        if (!existing) {
+          try { await api("/api/periods", { method: "POST", body: { startDate: lastPeriodStart } }); }
+          catch (error) {
+            if (!String(error.message).includes("already exists")) throw error;
+          }
+        }
+      }
+      closeModal("profile-modal");
+      await refreshAll();
+      showToast("ပရိုဖိုင် သိမ်းပြီးပါပြီ။");
+    } catch (error) {
+      showError("profile-form-error", error.message || "သိမ်းမရပါ။ ပြန်ကြိုးစားပါ။");
+    } finally {
+      setBusy(form, false);
+    }
+  }
+  async function submitPeriod(event) {
+    event.preventDefault();
+    clearError("period-form-error");
+    const form = $("period-form");
+    setBusy(form, true, "သိမ်းနေသည်…");
+    const body = {
+      startDate: $("period-start-input").value,
+      flow: $("period-flow-input").value || null,
+      notes: $("period-notes-input").value.trim() || null
+    };
+    const endDate = $("period-end-input").value;
+    if (endDate) body.endDate = endDate;
+    try {
+      await api("/api/periods", { method: "POST", body });
+      closeModal("period-modal");
+      await refreshAll();
+      showToast("ရာသီမှတ်တမ်း သိမ်းပြီးပါပြီ။");
+    } catch (error) {
+      showError("period-form-error", error.message || "မှတ်တမ်းသိမ်းမရပါ။ ပြန်ကြိုးစားပါ။");
+    } finally {
+      setBusy(form, false);
+    }
+  }
+  async function deletePeriod(id) {
+    if (!window.confirm("ဒီရာသီမှတ်တမ်းကို အပြီးဖျက်မှာ သေချာပါသလား။")) return;
+    try {
+      await api("/api/periods/" + encodeURIComponent(id), { method: "DELETE" });
+      await refreshAll();
+      showToast("မှတ်တမ်းဖျက်ပြီးပါပြီ။");
+    } catch (error) {
+      showToast(error.message || "မှတ်တမ်းဖျက်မရပါ။");
+    }
+  }
+  async function exportData() {
+    const button = $("export-button");
+    button.disabled = true;
+    button.textContent = "Export လုပ်နေသည်…";
+    try {
+      const data = await api("/api/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "her-days-data-export.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("ဒေတာ Export လုပ်ပြီးပါပြီ။");
+    } catch (error) {
+      showToast(error.message || "Export မလုပ်နိုင်ပါ။");
+    } finally {
+      button.disabled = false;
+      button.textContent = "ကိုယ့်ဒေတာ Export လုပ်ရန်";
+    }
+  }
+  function navigate(target) {
+    const map = { home: "app-view", predictions: "prediction-card", periods: "period-list", profile: "profile-name" };
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.target === target));
+    if (target === "profile") {
+      openProfileModal();
+      return;
+    }
+    const el = $(map[target]);
+    if (target === "home") window.scrollTo({ top: 0, behavior: "smooth" });
+    else if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function bindEvents() {
+    $("edit-profile-button").addEventListener("click", openProfileModal);
+    $("add-period-button").addEventListener("click", openPeriodModal);
+    $("profile-form").addEventListener("submit", submitProfile);
+    $("period-form").addEventListener("submit", submitPeriod);
+    $("export-button").addEventListener("click", exportData);
+    $("logout-button").addEventListener("click", () => {
+      state.token = "";
+      sessionStorage.removeItem(tokenKey);
+      showNotice();
+    });
+    document.querySelectorAll("[data-close]").forEach(el => el.addEventListener("click", () => closeModal(el.dataset.close)));
+    document.querySelectorAll(".nav-item").forEach(el => el.addEventListener("click", () => navigate(el.dataset.target)));
+    $("period-list").addEventListener("click", event => {
+      const button = event.target.closest("[data-delete-period]");
+      if (button) deletePeriod(button.dataset.deletePeriod);
+    });
+    $("period-start-input").addEventListener("change", () => {
+      $("period-end-input").min = $("period-start-input").value;
+      if ($("period-end-input").value && $("period-end-input").value < $("period-start-input").value) $("period-end-input").value = "";
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") document.querySelectorAll(".modal:not(.hidden)").forEach(el => closeModal(el.id));
+    });
+  }
+  async function start() {
+    bindEvents();
+    if (!tg || !tg.initData) {
+      showNotice();
+      return;
+    }
+    try {
+      setStatus("အတည်ပြုနေသည်", "");
+      const authenticated = await authenticate();
+      if (!authenticated) return;
+      await loadData();
+    } catch (error) {
+      $("loading-view").classList.add("hidden");
+      setStatus("ချိတ်ဆက်မှု မအောင်မြင်", "error");
+      $("telegram-required").classList.remove("hidden");
+      $("telegram-required").querySelector("h1").textContent = "ချိတ်ဆက်မရသေးပါ";
+      $("telegram-required").querySelector("p").textContent = error.message || "API ကို ချိတ်ဆက်မရပါ။ Bot token, WebApp auth နဲ့ Cloudflare settings ကို စစ်ဆေးပါ။";
+      $("telegram-required").querySelector("a").textContent = "Bot ပြန်ဖွင့်ရန်";
+    }
+  }
+  start();
+})();

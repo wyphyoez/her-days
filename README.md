@@ -8,14 +8,16 @@ This repository is connected to Cloudflare Workers Builds. Commits pushed to `ma
 
 ## Current repository status
 
-Implemented in this starter:
+Implemented in the current Core MVP:
 - `GET /` and `GET /health`
-- Telegram webhook at `POST /telegram/webhook`, protected by Telegram's secret-token header
-- Basic `/start`, `/help`, `/period`, `/predictions`, `/privacy`, and `/consent` command replies
+- Telegram webhook at `POST /telegram/webhook`, protected by Telegram's secret-token header and private-chat-only handling
+- Reply Keyboard for main navigation and Inline Keyboard callback actions for profile/period flows
+- Telegram command menu registered through `setMyCommands` on `/start`
+- Profile cycle/period length settings, period start/end logging, recent history, and estimated cycle predictions
+- A cancel action that clears an in-progress text-entry flow
 - D1 schema for users, auth tokens, period logs, pregnancy logs, and opt-in partner links
-- GitHub Actions workflow for typecheck, tests, D1 migrations, and Worker deployment
 
-**Not production-complete yet:** authenticated profile CRUD, real period logging and predictions, Groq AI calls/key failover, Telegram identity verification, consent persistence, partner workflows, and account deletion still need implementation and tests. Do not collect real reproductive-health data until those are complete and reviewed.
+**Not production-complete yet:** data export/deletion, persistent consent management, authenticated Mini App/API profile CRUD, partner-sharing flows, AI chat/key failover, and comprehensive privacy/security testing. Predictions are estimates, not contraception or medical advice. Do not use real sensitive health data until privacy and security review is complete.
 
 ## Architecture
 

@@ -12,4 +12,20 @@ describe("Her days Worker", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, service: "her-days-api" });
   });
+
+  it("protects the Telegram webhook with its secret header", async () => {
+    const response = await app.request("/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: { text: "/start", chat: { id: 1, type: "private" }, from: { id: 1 } } })
+    }, {
+      APP_NAME: "Her days",
+      CORS_ORIGIN: "",
+      AI_ENABLED: "false",
+      TELEGRAM_WEBHOOK_SECRET: "test-secret",
+      TELEGRAM_BOT_TOKEN: "test-token",
+      DB: {} as D1Database
+    });
+    expect(response.status).toBe(401);
+  });
 });

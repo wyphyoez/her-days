@@ -7,6 +7,7 @@ export interface Env {
   APP_NAME: string;
   CORS_ORIGIN: string;
   AI_ENABLED: string;
+  AUTH_BOOTSTRAP_SECRET?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   GROQ_API_KEY_1?: string;
@@ -331,6 +332,274 @@ app.post("/telegram/webhook", async (c) => {
     return c.json({ error: "Webhook processing failed" }, 500);
   }
 });
+
+
+/**
+ * Server-side bootstrap only. Never expose AUTH_BOOTSTRAP_SECRET to browser code.
+ * A Telegram WebApp initData verifier should replace this bootstrap flow before public Mini App launch.
+ */
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = new TextEncoder().encode(left);
+  const b = new TextEncoder().encode(right);
+  let diff = a.length ^ b.length;
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i++) diff |= (a[i] || 0) ^ (b[i] || 0);
+  return diff === 0;
+}
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+function jsonError(c: any, status: number, error: string) {
+  return c.json({ error }, status);
+}
+async function apiUserId(c: any): Promise<string | null> {
+  const header = c.req.header("Authorization") || "";
+  const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(header);
+  if (!match) return null;
+  const tokenHash = await sha256Hex(match[1]);
+  const row = await c.env.DB.prepare(
+    "SELECT user_id FROM auth_tokens WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+  ).bind(tokenHash).first<{ user_id: string }>();
+  return row?.user_id || null;
+}
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function validDisplayName(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 80;
+}
+async function syncLatestPeriodStart(env: Env, userId: string) {
+  const latest = await env.DB.prepare(
+    "SELECT start_date FROM period_logs WHERE user_id = ? ORDER BY start_date DESC LIMIT 1"
+  ).bind(userId).first<{ start_date: string }>();
+  await env.DB.prepare(
+    "UPDATE users SET last_period_start = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?"
+  ).bind(latest?.start_date || null, userId).run();
+}
+
+app.post("/api/auth/bootstrap", async (c) => {
+  const expected = c.env.AUTH_BOOTSTRAP_SECRET;
+  const supplied = c.req.header("X-Auth-Bootstrap-Secret") || "";
+  if (!expected) return jsonError(c, 503, "Authentication bootstrap is not configured");
+  if (!constantTimeEqual(supplied, expected)) return jsonError(c, 401, "Unauthorized");
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body) || typeof body.telegramUserId !== "string" || !/^\d{5,20}$/.test(body.telegramUserId)) {
+    return jsonError(c, 400, "telegramUserId must be a Telegram numeric ID string");
+  }
+  const telegramUserId = body.telegramUserId;
+  const id = `tg:${telegramUserId}`;
+  const displayName = body.displayName === undefined ? null : body.displayName;
+  if (displayName !== null && !validDisplayName(displayName)) return jsonError(c, 400, "displayName must be 1–80 characters");
+  try {
+    await c.env.DB.prepare(
+      "INSERT OR IGNORE INTO users (id, telegram_user_id, display_name) VALUES (?, ?, ?)"
+    ).bind(id, telegramUserId, displayName ? displayName.trim() : null).run();
+    if (displayName) {
+      await c.env.DB.prepare(
+        "UPDATE users SET display_name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?"
+      ).bind(displayName.trim(), id).run();
+    }
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    const token = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    const tokenHash = await sha256Hex(token);
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    await c.env.DB.prepare(
+      "INSERT INTO auth_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
+    ).bind(tokenHash, id, expiresAt).run();
+    return c.json({ token, tokenType: "Bearer", expiresAt }, 201);
+  } catch (error) {
+    console.error("Auth bootstrap failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonError(c, 500, "Could not create authentication token");
+  }
+});
+
+app.get("/api/profile", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  const user = await c.env.DB.prepare(
+    "SELECT id, display_name, timezone, mode, date_of_birth, cycle_length_days, period_length_days, last_period_start, created_at, updated_at FROM users WHERE id = ?"
+  ).bind(userId).first();
+  if (!user) return jsonError(c, 404, "Profile not found");
+  return c.json({ profile: user });
+});
+
+app.patch("/api/profile", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body)) return jsonError(c, 400, "JSON object required");
+  const allowed = new Set(["displayName", "cycleLengthDays", "periodLengthDays", "lastPeriodStart"]);
+  if (Object.keys(body).some(key => !allowed.has(key))) return jsonError(c, 400, "Unsupported profile field");
+  const updates: string[] = [];
+  const values: (string | number | null)[] = [];
+  if ("displayName" in body) {
+    if (body.displayName !== null && !validDisplayName(body.displayName)) return jsonError(c, 400, "displayName must be null or 1–80 characters");
+    updates.push("display_name = ?");
+    values.push(body.displayName === null ? null : (body.displayName as string).trim());
+  }
+  if ("cycleLengthDays" in body) {
+    if (!Number.isInteger(body.cycleLengthDays) || Number(body.cycleLengthDays) < 15 || Number(body.cycleLengthDays) > 60) {
+      return jsonError(c, 400, "cycleLengthDays must be an integer from 15 to 60");
+    }
+    updates.push("cycle_length_days = ?");
+    values.push(Number(body.cycleLengthDays));
+  }
+  if ("periodLengthDays" in body) {
+    if (!Number.isInteger(body.periodLengthDays) || Number(body.periodLengthDays) < 1 || Number(body.periodLengthDays) > 15) {
+      return jsonError(c, 400, "periodLengthDays must be an integer from 1 to 15");
+    }
+    updates.push("period_length_days = ?");
+    values.push(Number(body.periodLengthDays));
+  }
+  if ("lastPeriodStart" in body) {
+    const date = body.lastPeriodStart;
+    if (date !== null && (typeof date !== "string" || !isValidPeriodDate(date, yangonToday()))) {
+      return jsonError(c, 400, "lastPeriodStart must be null or a valid past/today ISO date");
+    }
+    updates.push("last_period_start = ?");
+    values.push(date as string | null);
+  }
+  if (!updates.length) return jsonError(c, 400, "No profile fields provided");
+  updates.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+  try {
+    await c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...values, userId).run();
+    if ("lastPeriodStart" in body && typeof body.lastPeriodStart === "string") {
+      await c.env.DB.prepare(
+        "INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)"
+      ).bind(crypto.randomUUID(), userId, body.lastPeriodStart).run();
+    }
+    const user = await c.env.DB.prepare(
+      "SELECT id, display_name, timezone, mode, date_of_birth, cycle_length_days, period_length_days, last_period_start, created_at, updated_at FROM users WHERE id = ?"
+    ).bind(userId).first();
+    return c.json({ profile: user });
+  } catch (error) {
+    console.error("Profile update failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonError(c, 500, "Could not update profile");
+  }
+});
+
+app.get("/api/periods", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  const rawLimit = Number(c.req.query("limit") || 20);
+  if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) return jsonError(c, 400, "limit must be between 1 and 100");
+  const rows = await c.env.DB.prepare(
+    "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE user_id = ? ORDER BY start_date DESC LIMIT ?"
+  ).bind(userId, rawLimit).all();
+  return c.json({ periods: rows.results });
+});
+
+app.post("/api/periods", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body) || typeof body.startDate !== "string" || !isValidPeriodDate(body.startDate, yangonToday())) {
+    return jsonError(c, 400, "startDate must be a valid past/today ISO date");
+  }
+  const allowed = new Set(["startDate", "endDate", "flow", "symptoms", "notes"]);
+  if (Object.keys(body).some(key => !allowed.has(key))) return jsonError(c, 400, "Unsupported period field");
+  const endDate = body.endDate === undefined || body.endDate === null ? null : body.endDate;
+  if (endDate !== null && (typeof endDate !== "string" || !isValidPeriodEndDate(body.startDate, endDate, yangonToday()))) {
+    return jsonError(c, 400, "endDate must be on/after startDate and not in the future");
+  }
+  const flows = new Set(["light", "medium", "heavy"]);
+  if (body.flow !== undefined && body.flow !== null && (typeof body.flow !== "string" || !flows.has(body.flow))) {
+    return jsonError(c, 400, "flow must be light, medium, heavy, or null");
+  }
+  if (body.symptoms !== undefined && (!Array.isArray(body.symptoms) || body.symptoms.length > 20 ||
+      body.symptoms.some(item => typeof item !== "string" || item.length > 40))) {
+    return jsonError(c, 400, "symptoms must be an array of up to 20 short strings");
+  }
+  if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== "string" || body.notes.length > 1000)) {
+    return jsonError(c, 400, "notes must be null or at most 1000 characters");
+  }
+  try {
+    const id = crypto.randomUUID();
+    const result = await c.env.DB.prepare(
+      "INSERT OR IGNORE INTO period_logs (id, user_id, start_date, end_date, flow, symptoms_json, notes) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, userId, body.startDate, endDate, body.flow ?? null, JSON.stringify(body.symptoms ?? []), body.notes ?? null).run();
+    if (!result.meta.changes) return jsonError(c, 409, "A period record already exists for this startDate");
+    await c.env.DB.prepare(
+      "UPDATE users SET last_period_start = CASE WHEN last_period_start IS NULL OR last_period_start < ? THEN ? ELSE last_period_start END, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?"
+    ).bind(body.startDate, body.startDate, userId).run();
+    const period = await c.env.DB.prepare(
+      "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE id = ? AND user_id = ?"
+    ).bind(id, userId).first();
+    return c.json({ period }, 201);
+  } catch (error) {
+    console.error("Period creation failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonError(c, 500, "Could not create period record");
+  }
+});
+
+app.patch("/api/periods/:id", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  const id = c.req.param("id");
+  const current = await c.env.DB.prepare(
+    "SELECT id, start_date, end_date, flow, symptoms_json, notes FROM period_logs WHERE id = ? AND user_id = ?"
+  ).bind(id, userId).first<{id:string;start_date:string;end_date:string|null;flow:string|null;symptoms_json:string;notes:string|null}>();
+  if (!current) return jsonError(c, 404, "Period record not found");
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body)) return jsonError(c, 400, "JSON object required");
+  const allowed = new Set(["startDate", "endDate", "flow", "symptoms", "notes"]);
+  if (!Object.keys(body).length || Object.keys(body).some(key => !allowed.has(key))) return jsonError(c, 400, "Unsupported or empty period update");
+  const startDate = body.startDate === undefined ? current.start_date : body.startDate;
+  if (typeof startDate !== "string" || !isValidPeriodDate(startDate, yangonToday())) return jsonError(c, 400, "startDate must be a valid past/today ISO date");
+  const endDate = body.endDate === undefined ? current.end_date : body.endDate;
+  if (endDate !== null && (typeof endDate !== "string" || !isValidPeriodEndDate(startDate, endDate, yangonToday()))) return jsonError(c, 400, "endDate must be null or on/after startDate and not in the future");
+  const flow = body.flow === undefined ? current.flow : body.flow;
+  if (flow !== null && flow !== "light" && flow !== "medium" && flow !== "heavy") return jsonError(c, 400, "Invalid flow");
+  const symptoms = body.symptoms === undefined ? (() => { try { return JSON.parse(current.symptoms_json); } catch { return []; } })() : body.symptoms;
+  if (!Array.isArray(symptoms) || symptoms.length > 20 || symptoms.some(item => typeof item !== "string" || item.length > 40)) return jsonError(c, 400, "symptoms must be an array of up to 20 short strings");
+  const notes = body.notes === undefined ? current.notes : body.notes;
+  if (notes !== null && (typeof notes !== "string" || notes.length > 1000)) return jsonError(c, 400, "notes must be null or at most 1000 characters");
+  try {
+    await c.env.DB.prepare(
+      "UPDATE period_logs SET start_date = ?, end_date = ?, flow = ?, symptoms_json = ?, notes = ? WHERE id = ? AND user_id = ?"
+    ).bind(startDate, endDate, flow, JSON.stringify(symptoms), notes, id, userId).run();
+    await syncLatestPeriodStart(c.env, userId);
+    const period = await c.env.DB.prepare(
+      "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE id = ? AND user_id = ?"
+    ).bind(id, userId).first();
+    return c.json({ period });
+  } catch (error) {
+    console.error("Period update failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonError(c, 409, "Could not update period record; check for duplicate startDate");
+  }
+});
+
+app.delete("/api/periods/:id", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  const id = c.req.param("id");
+  const result = await c.env.DB.prepare(
+    "DELETE FROM period_logs WHERE id = ? AND user_id = ?"
+  ).bind(id, userId).run();
+  if (!result.meta.changes) return jsonError(c, 404, "Period record not found");
+  await syncLatestPeriodStart(c.env, userId);
+  return c.json({ ok: true });
+});
+
+app.post("/api/auth/revoke", async (c) => {
+  const header = c.req.header("Authorization") || "";
+  const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(header);
+  if (!match) return jsonError(c, 401, "Unauthorized");
+  const tokenHash = await sha256Hex(match[1]);
+  const result = await c.env.DB.prepare(
+    "UPDATE auth_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash = ? AND revoked_at IS NULL"
+  ).bind(tokenHash).run();
+  if (!result.meta.changes) return jsonError(c, 401, "Unauthorized");
+  return c.json({ ok: true });
+});
+
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 app.onError((error, c) => {

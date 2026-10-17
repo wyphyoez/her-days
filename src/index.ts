@@ -88,6 +88,14 @@ function isoDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
+function yangonToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Yangon", year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(new Date());
+}
+function validPeriodDate(value: string): boolean {
+  return isoDate(value) && value <= yangonToday();
+}
 function addDays(value: string, days: number): string {
   const date = new Date(`${value}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
@@ -238,7 +246,7 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
       await sendMessage(env, chatId, "နောက်ဆုံးရာသီစတင်ရက်ကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-01", { reply_markup: mainKeyboard });
       break;
     case "period:today": {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = yangonToday();
       await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
         .bind(crypto.randomUUID(), user.id, today).run();
       await env.DB.prepare("UPDATE users SET last_period_start = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")

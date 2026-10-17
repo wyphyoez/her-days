@@ -11,7 +11,7 @@ This repository is connected to Cloudflare Workers Builds. Commits pushed to `ma
 Implemented in the current Core MVP:
 - `GET /` and `GET /health`
 - Telegram webhook at `POST /telegram/webhook`, protected by Telegram's secret-token header and private-chat-only handling
-- Reply Keyboard for main navigation and Inline Keyboard callback actions for profile/period flows
+- Reply Keyboard for main navigation, Inline Keyboard callback actions for profile/period flows, and a cancel action for pending input
 - Telegram command menu registered through `setMyCommands` on `/start`
 - Profile cycle/period length settings, period start/end logging, recent history, and estimated cycle predictions
 - A cancel action that clears an in-progress text-entry flow

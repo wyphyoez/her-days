@@ -1,5 +1,7 @@
 # Her days Mini App frontend
 
+Production Pages project: `her-days-mini-app.pages.dev`.
+
 This is a mobile-first, Burmese-language static frontend for the existing Her days Worker API. It intentionally uses plain HTML, CSS and JavaScript so the approved Cloudflare Workers + Hono + TypeScript + D1 backend architecture remains unchanged.
 
 ## Deploy to Cloudflare Pages

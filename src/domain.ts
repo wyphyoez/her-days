@@ -28,6 +28,25 @@ export function daysBetween(start: string, end: string): number {
   );
 }
 
+export function estimateCycleLength(periodStarts: string[], fallbackCycleLength: number): number {
+  const fallback = Number.isInteger(fallbackCycleLength) && fallbackCycleLength >= 15 && fallbackCycleLength <= 60
+    ? fallbackCycleLength
+    : 28;
+  const validStarts = [...new Set(periodStarts.filter(isIsoDate))].sort((a, b) => b.localeCompare(a)).slice(0, 7);
+  const intervals: number[] = [];
+  for (let i = 0; i < validStarts.length - 1; i++) {
+    const interval = daysBetween(validStarts[i + 1], validStarts[i]);
+    if (interval >= 15 && interval <= 60) intervals.push(interval);
+  }
+  if (!intervals.length) return fallback;
+  intervals.sort((a, b) => a - b);
+  const middle = Math.floor(intervals.length / 2);
+  const median = intervals.length % 2 === 1
+    ? intervals[middle]
+    : Math.round((intervals[middle - 1] + intervals[middle]) / 2);
+  return median;
+}
+
 export function calculateCyclePredictions(lastPeriodStart: string, cycleLengthDays: number) {
   const cycle = Number.isInteger(cycleLengthDays) && cycleLengthDays >= 15 && cycleLengthDays <= 60
     ? cycleLengthDays

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="my">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f4">
+  <meta name="description" content="Her days — ကိုယ့်စက်ဝန်းကို ကိုယ်နားလည်ဖို့။">
+  <title>Her days</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Her days home"><span class="brand-mark">h</span><span>Her days</span></a>
+      <span id="connection-status" class="status-pill"><span class="status-dot"></span> ချိတ်ဆက်နေသည်</span>
+    </header>
+
+    <main>
+      <section id="telegram-required" class="notice hidden" role="status">
+        <div class="notice-icon">♡</div>
+        <h1>Telegram မှာ ဖွင့်ပေးပါ</h1>
+        <p>သင့်အကောင့်ကို လုံခြုံစွာ အတည်ပြုဖို့ Her days Mini App ကို Telegram bot ထဲကနေ ဖွင့်ပါ။</p>
+        <a class="button button-primary" href="https://t.me/OurHerdaysbot">Telegram Bot ဖွင့်ရန်</a>
+      </section>
+
+      <section id="loading-view" class="loading-view">
+        <div class="loader"></div>
+        <p>သင့်အချက်အလက်များကို ဖတ်နေပါတယ်…</p>
+      </section>
+
+      <section id="app-view" class="hidden">
+        <div class="welcome-row">
+          <div>
+            <p class="eyebrow">ကိုယ့်ကိုယ်ကို ဂရုစိုက်ဖို့</p>
+            <h1 id="welcome-title">မင်္ဂလာပါ ♡</h1>
+            <p class="muted">ဒီနေ့ ကိုယ့်အတွက် အချိန်လေးပေးပါ။</p>
+          </div>
+          <div class="hero-flower" aria-hidden="true">✿</div>
+        </div>
+
+        <section class="cycle-card" aria-labelledby="cycle-heading">
+          <div class="cycle-card-top">
+            <div>
+              <p class="card-overline">YOUR CYCLE</p>
+              <h2 id="cycle-heading">စက်ဝန်းအကျဉ်းချုပ်</h2>
+            </div>
+            <span class="cycle-icon" aria-hidden="true">♡</span>
+          </div>
+          <div id="cycle-summary" class="cycle-summary">
+            <div class="summary-item"><span class="summary-label">Cycle length</span><strong id="cycle-length">28 ရက်</strong></div>
+            <div class="summary-item"><span class="summary-label">နောက်ဆုံးစတင်ရက်</span><strong id="last-period">မထည့်ရသေး</strong></div>
+          </div>
+          <p id="cycle-hint" class="cycle-hint">ခန့်မှန်းချက်ရဖို့ နောက်ဆုံးရာသီစတင်ရက်ကို ထည့်ပါ။</p>
+          <button id="edit-profile-button" class="button button-light" type="button">ပရိုဖိုင် ပြင်ရန်</button>
+        </section>
+
+        <section class="section-block">
+          <div class="section-heading">
+            <div><p class="eyebrow">YOUR ESTIMATE</p><h2>နောက်လာမယ့်ရက်များ</h2></div>
+            <span class="heading-icon" aria-hidden="true">⌁</span>
+          </div>
+          <div id="prediction-card" class="prediction-card">
+            <div class="empty-state"><span class="empty-icon">✧</span><p>ခန့်မှန်းချက်ကြည့်ဖို့ ရာသီစတင်ရက်ကို အရင်ထည့်ပါ။</p></div>
+          </div>
+          <p class="disclaimer">ခန့်မှန်းချက်သာဖြစ်ပြီး ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။</p>
+        </section>
+
+        <section class="section-block">
+          <div class="section-heading">
+            <div><p class="eyebrow">YOUR NOTES</p><h2>ရာသီမှတ်တမ်း</h2></div>
+            <button id="add-period-button" class="button button-small button-primary" type="button">＋ အသစ်ထည့်ရန်</button>
+          </div>
+          <div id="period-list" class="period-list">
+            <div class="empty-state"><span class="empty-icon">♡</span><p>မှတ်တမ်း မရှိသေးပါ။ ပထမဆုံးရက်ကို မှတ်ထားလိုက်ပါ။</p></div>
+          </div>
+        </section>
+
+        <section class="section-block profile-panel">
+          <div class="section-heading"><div><p class="eyebrow">YOUR SPACE</p><h2>သင့်အချက်အလက်</h2></div></div>
+          <div class="settings-row"><div><strong>အမည်</strong><p id="profile-name" class="muted">—</p></div><span>♡</span></div>
+          <div class="settings-row"><div><strong>ပုံမှန်စက်ဝန်း</strong><p id="profile-cycle" class="muted">28 ရက်</p></div><span>◷</span></div>
+          <button id="export-button" class="button button-outline button-full" type="button">ကိုယ့်ဒေတာ Export လုပ်ရန်</button>
+          <button id="logout-button" class="text-button" type="button">ဒီ session မှ ထွက်ရန်</button>
+        </section>
+      </section>
+    </main>
+
+    <nav id="bottom-nav" class="bottom-nav hidden" aria-label="အောက်ခြေ menu">
+      <button class="nav-item active" type="button" data-target="home"><span>⌂</span><small>ပင်မ</small></button>
+      <button class="nav-item" type="button" data-target="predictions"><span>✧</span><small>ခန့်မှန်းချက်</small></button>
+      <button class="nav-item" type="button" data-target="periods"><span>♡</span><small>မှတ်တမ်း</small></button>
+      <button class="nav-item" type="button" data-target="profile"><span>☻</span><small>ပရိုဖိုင်</small></button>
+    </nav>
+  </div>
+
+  <div id="profile-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-backdrop" data-close="profile-modal"></div>
+    <form id="profile-form" class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="modal-title-row"><div><p class="eyebrow">YOUR PROFILE</p><h2 id="profile-modal-title">ပရိုဖိုင် ပြင်ရန်</h2></div><button class="icon-button" type="button" data-close="profile-modal" aria-label="ပိတ်ရန်">×</button></div>
+      <label>ခေါ်စေချင်တဲ့အမည်<input id="display-name-input" name="displayName" maxlength="80" autocomplete="name" placeholder="အမည်ထည့်ပါ"></label>
+      <label>ပုံမှန်စက်ဝန်း (ရက်)<input id="cycle-length-input" name="cycleLengthDays" type="number" min="15" max="60" step="1" required></label>
+      <label>ရာသီကြာချိန် (ရက်)<input id="period-length-input" name="periodLengthDays" type="number" min="1" max="15" step="1" required></label>
+      <label>နောက်ဆုံးရာသီစတင်ရက်<input id="last-period-input" name="lastPeriodStart" type="date"></label>
+      <p class="field-hint">စတင်ရက်ကို မသိသေးရင် အလွတ်ထားနိုင်ပါတယ်။</p>
+      <p id="profile-form-error" class="form-error hidden" role="alert"></p>
+      <button class="button button-primary button-full" type="submit">သိမ်းမယ်</button>
+    </form>
+  </div>
+
+  <div id="period-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="period-modal-title">
+    <div class="modal-backdrop" data-close="period-modal"></div>
+    <form id="period-form" class="modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="modal-title-row"><div><p class="eyebrow">YOUR NOTES</p><h2 id="period-modal-title">ရာသီမှတ်တမ်းအသစ်</h2></div><button class="icon-button" type="button" data-close="period-modal" aria-label="ပိတ်ရန်">×</button></div>
+      <label>စတင်ရက်<input id="period-start-input" name="startDate" type="date" required></label>
+      <label>ပြီးဆုံးရက် (မဖြစ်မနေမဟုတ်)<input id="period-end-input" name="endDate" type="date"></label>
+      <label>သွေးဆင်းပမာဏ<select id="period-flow-input" name="flow"><option value="">မရွေးရသေး</option><option value="light">နည်း</option><option value="medium">ပုံမှန်</option><option value="heavy">များ</option></select></label>
+      <label>မှတ်စု (မဖြစ်မနေမဟုတ်)<textarea id="period-notes-input" name="notes" rows="3" maxlength="1000" placeholder="ခံစားချက်၊ မှတ်သားစရာ…"></textarea></label>
+      <p id="period-form-error" class="form-error hidden" role="alert"></p>
+      <button class="button button-primary button-full" type="submit">မှတ်တမ်းသိမ်းမယ်</button>
+    </form>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

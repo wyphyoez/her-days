@@ -7,7 +7,7 @@ workers_dev = true
 APP_NAME = "Her days"
 GROQ_MODEL = "llama-3.1-8b-instant"
 CORS_ORIGIN = "https://your-frontend.example"
-AI_ENABLED = "true"
+AI_ENABLED = "false"
 
 [[d1_databases]]
 binding = "DB"

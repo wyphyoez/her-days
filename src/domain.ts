@@ -8,6 +8,14 @@ export function isValidPeriodDate(value: string, today: string): boolean {
   return isIsoDate(value) && isIsoDate(today) && value <= today;
 }
 
+export function isValidPeriodEndDate(startDate: string, endDate: string, today: string): boolean {
+  return isIsoDate(startDate)
+    && isIsoDate(endDate)
+    && isIsoDate(today)
+    && endDate >= startDate
+    && endDate <= today;
+}
+
 export function addDays(value: string, days: number): string {
   const date = new Date(`${value}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);

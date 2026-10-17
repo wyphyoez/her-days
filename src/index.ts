@@ -386,7 +386,7 @@ async function verifyTelegramInitData(initData: string, botToken: string): Promi
     .map(([key, value]) => [key, value] as [string, string])
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => `${key}=${value}`)
-    .join("\\n");
+    .join("\n");
   const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData"), botToken);
   const calculatedHash = bytesToHex(await hmacSha256(secretKey, checkString));
   if (!constantTimeEqual(calculatedHash, suppliedHash.toLowerCase())) return null;
@@ -396,7 +396,7 @@ async function createBearerToken(env: Env, userId: string): Promise<{ token: str
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  const token = btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  const token = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   await env.DB.prepare(

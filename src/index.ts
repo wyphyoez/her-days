@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { addDays, calculateCyclePredictions, daysBetween, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "./domain";
+import { addDays, calculateCyclePredictions, daysBetween, estimateCycleLength, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "./domain";
 
 export interface Env {
   DB: D1Database;
@@ -140,11 +140,19 @@ async function predictions(env: Env, userId: string) {
   const user = await env.DB.prepare("SELECT cycle_length_days, last_period_start FROM users WHERE id = ?")
     .bind(userId).first<{cycle_length_days:number;last_period_start:string|null}>();
   if (!user?.last_period_start) {
-    return "ခန့်မှန်းချက်တွက်ရန် ပရိုဖိုင်ထဲမှာ နောက်ဆုံးရာသီစတင်ရက်ကို အရင်ထည့်ပါ။\n\n“👤 ပရိုဖိုင်” → “နောက်ဆုံးရာသီရက် ထည့်မယ်” ကိုနှိပ်ပါ။";
+    return "ခန့်မှန်းချက်တွက်ရန် ပရိုဖိုင်ထဲမှာ နောက်ဆုံးရာသီစတင်ရက်ကို အရင်ထည့်ပါ။\\n\\n“👤 ပရိုဖိုင်” → “နောက်ဆုံးရာသီရက် ထည့်မယ်” ကိုနှိပ်ပါ။";
   }
-  const estimate = calculateCyclePredictions(user.last_period_start, user.cycle_length_days || 28);
+  const history = await env.DB.prepare(
+    "SELECT start_date FROM period_logs WHERE user_id = ? ORDER BY start_date DESC LIMIT 7"
+  ).bind(userId).all<{start_date:string}>();
+  const starts = [user.last_period_start, ...(history.results || []).map(row => row.start_date)];
+  const cycleLength = estimateCycleLength(starts, user.cycle_length_days || 28);
+  const estimate = calculateCyclePredictions(user.last_period_start, cycleLength);
   const { nextPeriod, ovulation, fertileStart, fertileEnd } = estimate;
-  return `📅 သင့်ခန့်မှန်းချက်\nနောက်ရာသီစတင်နိုင်သည့်ရက်: ${nextPeriod}\nခန့်မှန်း မျိုးဥကြွေရက်: ${ovulation}\nခန့်မှန်း fertile window: ${fertileStart} မှ ${fertileEnd}\n\nဤရက်များသည် ယခင်မှတ်တမ်းအပေါ်အခြေခံသည့် ခန့်မှန်းချက်သာဖြစ်ပြီး မမှန်နိုင်ပါ။ ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။ စက်ဝန်းမမှန်ပါက ခန့်မှန်းချက် ပိုမိုမတိကျနိုင်ပါ။`;
+  const method = new Set(starts.filter(isIsoDate)).size >= 2
+    ? "မှတ်တမ်းထဲက စက်ဝန်းရက်များကို အခြေခံထားပါတယ်။"
+    : "ယခင်စက်ဝန်းမှတ်တမ်း မလုံလောက်သေးလို့ ပရိုဖိုင်ရှိ cycle length ကို သုံးထားပါတယ်။";
+  return `📅 သင့်ခန့်မှန်းချက်\\nတွက်ချက်ရာတွင် သုံးထားသော cycle length: ${cycleLength} ရက်\\nနောက်ရာသီစတင်နိုင်သည့်ရက်: ${nextPeriod}\\nခန့်မှန်း မျိုးဥကြွေရက်: ${ovulation}\\nခန့်မှန်း fertile window: ${fertileStart} မှ ${fertileEnd}\\n\\n${method} ဤရက်များသည် ခန့်မှန်းချက်သာဖြစ်ပြီး မမှန်နိုင်ပါ။ ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။ စက်ဝန်းမမှန်ပါက ခန့်မှန်းချက် ပိုမိုမတိကျနိုင်ပါ။`;
 }
 
 async function handleUserText(env: Env, telegramUserId: number, chatId: number, name: string | undefined, text: string) {

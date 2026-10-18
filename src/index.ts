@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { addDays, calculateCyclePredictions, daysBetween, estimateCycleLength, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "./domain/cycle";
 import { createGroqAnswer } from "./ai/groq";
+import { getPredictedNextPeriodStart, isUpcomingReminderDue } from "./partner-reminders";
 
 export interface Env {
   DB: D1Database;
@@ -81,7 +82,9 @@ async function telegram(env: Env, method: string, payload: Record<string, unknow
     body: JSON.stringify(payload)
   });
   if (!response.ok) throw new Error(`Telegram API returned ${response.status}`);
-  return response.json();
+  const result: unknown = await response.json();
+  if (isPlainObject(result) && result.ok === false) throw new Error("Telegram API rejected the request");
+  return result;
 }
 async function sendMessage(env: Env, chatId: number, text: string, extra: Record<string, unknown> = {}) {
   return telegram(env, "sendMessage", { chat_id: chatId, text, ...extra });
@@ -101,6 +104,8 @@ async function registerBotCommands(env: Env) {
         { command: "privacy", description: "ကိုယ်ရေးအချက်အလက် မူဝါဒ" },
         { command: "ai", description: "AI အကူအညီ ဖွင့်ရန်" },
         { command: "ai_off", description: "AI ကို ပိတ်ရန်" },
+        { command: "partner_reminders", description: "ပါတနာသတိပေးချက် ဖွင့်ရန်" },
+        { command: "partner_reminders_off", description: "ပါတနာသတိပေးချက် ပိတ်ရန်" },
         { command: "cancel", description: "လက်ရှိလုပ်ဆောင်ချက် ပယ်ဖျက်ရန်" }
       ]
     }),
@@ -171,6 +176,56 @@ async function predictions(env: Env, userId: string) {
   return `📅 သင့်ခန့်မှန်းချက်\\nတွက်ချက်ရာတွင် သုံးထားသော cycle length: ${cycleLength} ရက်\\nနောက်ရာသီစတင်နိုင်သည့်ရက်: ${nextPeriod}\\nခန့်မှန်း မျိုးဥကြွေရက်: ${ovulation}\\nခန့်မှန်း fertile window: ${fertileStart} မှ ${fertileEnd}\\n\\n${method} ဤရက်များသည် ခန့်မှန်းချက်သာဖြစ်ပြီး မမှန်နိုင်ပါ။ ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။ စက်ဝန်းမမှန်ပါက ခန့်မှန်းချက် ပိုမိုမတိကျနိုင်ပါ။`;
 }
 
+async function sendPartnerReminder(env: Env, linkId: string, telegramUserId: string, type: "upcoming" | "started", eventDate: string) {
+  const now = new Date().toISOString();
+  try {
+    const claim = await env.DB.prepare(
+      "INSERT INTO partner_reminder_deliveries (link_id, reminder_type, event_date, status, created_at) VALUES (?, ?, ?, 'pending', ?) ON CONFLICT(link_id, reminder_type, event_date) DO UPDATE SET status = 'pending', created_at = excluded.created_at WHERE partner_reminder_deliveries.status = 'pending' AND partner_reminder_deliveries.created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')"
+    ).bind(linkId, type, eventDate, now).run();
+    if (!claim.meta.changes) return;
+    const chatId = Number(telegramUserId);
+    if (!Number.isSafeInteger(chatId) || chatId <= 0) throw new Error("Invalid partner Telegram ID");
+    const message = type === "upcoming"
+      ? "🌸 သင့်ပါတနာ၏ ရာသီလာနိုင်သည့်ရက် မနက်ဖြန်ဖြစ်နိုင်ပါတယ်။ ဒါဟာ ခန့်မှန်းချက်သာဖြစ်ပြီး အတိအကျ မဟုတ်နိုင်ပါ။"
+      : "🌸 သင့်ပါတနာက ရာသီစတင်ကြောင်း Her days မှာ မှတ်တမ်းတင်လိုက်ပါတယ်။";
+    await sendMessage(env, chatId, message);
+    await env.DB.prepare("UPDATE partner_reminder_deliveries SET status = 'sent', sent_at = ? WHERE link_id = ? AND reminder_type = ? AND event_date = ?")
+      .bind(now, linkId, type, eventDate).run();
+  } catch (error) {
+    await env.DB.prepare("DELETE FROM partner_reminder_deliveries WHERE link_id = ? AND reminder_type = ? AND event_date = ? AND status = 'pending'")
+      .bind(linkId, type, eventDate).run().catch(() => undefined);
+    console.error("Partner reminder delivery failed", error instanceof Error ? error.name : "UnknownError");
+  }
+}
+
+async function notifyPartnerPeriodStarted(env: Env, ownerUserId: string, startDate: string) {
+  if (startDate !== yangonToday()) return;
+  try {
+    const links = await env.DB.prepare(
+      "SELECT p.id AS link_id, partner.telegram_user_id AS partner_telegram_user_id FROM partner_links p JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1 AND p.partner_reminders_allowed = 1 AND p.remind_started = 1 AND partner.telegram_user_id IS NOT NULL"
+    ).bind(ownerUserId).all<{link_id:string;partner_telegram_user_id:string}>();
+    for (const link of links.results) await sendPartnerReminder(env, link.link_id, link.partner_telegram_user_id, "started", startDate);
+  } catch (error) {
+    console.error("Partner period-start notification failed", error instanceof Error ? error.name : "UnknownError");
+  }
+}
+
+async function sendUpcomingPartnerReminders(env: Env) {
+  const today = yangonToday();
+  const links = await env.DB.prepare(
+    "SELECT p.id AS link_id, p.owner_user_id, owner.last_period_start, owner.cycle_length_days, partner.telegram_user_id AS partner_telegram_user_id FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id JOIN users partner ON partner.id = p.partner_user_id WHERE p.status = 'accepted' AND p.share_period_data = 1 AND p.partner_reminders_allowed = 1 AND p.remind_upcoming = 1 AND partner.telegram_user_id IS NOT NULL AND owner.last_period_start IS NOT NULL"
+  ).all<{link_id:string;owner_user_id:string;last_period_start:string;cycle_length_days:number;partner_telegram_user_id:string}>();
+  for (const link of links.results) {
+    try {
+      const history = await env.DB.prepare("SELECT start_date FROM period_logs WHERE user_id = ? ORDER BY start_date DESC LIMIT 7").bind(link.owner_user_id).all<{start_date:string}>();
+      const nextStart = getPredictedNextPeriodStart(link.last_period_start, link.cycle_length_days, history.results.map(row => row.start_date));
+      if (nextStart && isUpcomingReminderDue(today, nextStart)) await sendPartnerReminder(env, link.link_id, link.partner_telegram_user_id, "upcoming", nextStart);
+    } catch (error) {
+      console.error("Upcoming partner reminder failed", error instanceof Error ? error.name : "UnknownError");
+    }
+  }
+}
+
 async function handleUserText(env: Env, telegramUserId: number, chatId: number, name: string | undefined, text: string) {
   const user = await ensureUser(env, telegramUserId, name);
   if (!user) {
@@ -179,7 +234,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
   }
   const value = text.trim();
   const mainMenuActions = new Set([
-    "/start", "/help", "/profile", "/period", "/predictions", "/privacy", "/cancel", "/ai", "/ai_off",
+    "/start", "/help", "/profile", "/period", "/predictions", "/privacy", "/cancel", "/ai", "/ai_off", "/partner_reminders", "/partner_reminders_off",
     "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy", "❌ ပယ်ဖျက်မယ်", "🤖 AI Agent"
   ]);
   // A main-menu action must cancel any pending text-input flow first.
@@ -209,12 +264,14 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
       if (user.conversation_state === "profile_lastPeriod") {
         await env.DB.prepare("UPDATE users SET last_period_start = CASE WHEN last_period_start IS NULL OR last_period_start < ? THEN ? ELSE last_period_start END, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
           .bind(value, value, user.id).run();
-        await env.DB.prepare("INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)")
+        const inserted = await env.DB.prepare("INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)")
           .bind(crypto.randomUUID(), user.id, value).run();
+        if (inserted.meta.changes && value === yangonToday()) await notifyPartnerPeriodStarted(env, user.id, value);
         await sendMessage(env, chatId, `နောက်ဆုံးရာသီစတင်ရက် ${value} ကို သိမ်းပြီးပါပြီ။ ခန့်မှန်းချက်ကို စစ်ကြည့်နိုင်ပါပြီ။`, { reply_markup: mainKeyboard });
       } else {
-        await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
+        const inserted = await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
           .bind(crypto.randomUUID(), user.id, value).run();
+        if (inserted.meta.changes && value === yangonToday()) await notifyPartnerPeriodStarted(env, user.id, value);
         await env.DB.prepare("UPDATE users SET last_period_start = CASE WHEN last_period_start IS NULL OR last_period_start < ? THEN ? ELSE last_period_start END, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
           .bind(value, value, user.id).run();
         await sendMessage(env, chatId, `ရာသီစတင်ရက် ${value} ကို မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboard });
@@ -225,6 +282,21 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
 
   if (value === "/ai" || value === "🤖 AI Agent") {
     await sendMessage(env, chatId, "🤖 Her days AI Agent\\n\\nAI ကို အသုံးပြုရန် သဘောတူညီချက်လိုအပ်ပါတယ်။ သင်ပို့တဲ့မေးခွန်းကို Groq AI ဆီ ပို့မယ်။ ပုံမှန်ရွေးချယ်မှုမှာ ရာသီမှတ်တမ်းကို မပို့ပါ။ မှတ်တမ်းကို မျှဝေလိုပါက သီးခြားခွင့်ပြုနိုင်ပါတယ်။ AI သည် ဆရာဝန်အစားမဟုတ်ပါ။", { reply_markup: { inline_keyboard: [[{ text: "✅ AI Chat သာ ဖွင့်မယ်", callback_data: "ai:consent_chat" }], [{ text: "🩸 နောက်ဆုံးရာသီရက် ၃ ခုပါ မျှဝေမယ်", callback_data: "ai:consent_history" }], [{ text: "မဖွင့်တော့ပါ", callback_data: "ai:decline" }]] } });
+    return;
+  }
+  if (value === "/partner_reminders_off") {
+    await env.DB.prepare("UPDATE partner_links SET remind_upcoming = 0, remind_started = 0, partner_reminders_allowed = 0, reminder_consent_requested_at = NULL WHERE owner_user_id = ? OR partner_user_id = ?").bind(user.id, user.id).run();
+    await sendMessage(env, chatId, "ပါတနာသတိပေးချက်များကို ပိတ်လိုက်ပါပြီ။ ထပ်ဖွင့်လိုပါက /partner_reminders ကို ပို့ပါ။", { reply_markup: mainKeyboard });
+    return;
+  }
+  if (value === "/partner_reminders") {
+    const links = await env.DB.prepare("SELECT p.id, partner.display_name AS partner_name, p.partner_reminders_allowed FROM partner_links p JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1 ORDER BY p.created_at DESC LIMIT 10").bind(user.id).all<{id:string;partner_name:string|null;partner_reminders_allowed:number}>();
+    if (!links.results.length) {
+      await sendMessage(env, chatId, "သတိပေးချက်ဖွင့်ရန် လက်ခံပြီးသား Partner link တစ်ခုနဲ့ period data sharing ခွင့်ပြုချက် လိုအပ်ပါတယ်။ Mini App ရဲ့ Partner setting မှာ အရင်ဖွင့်ပါ။", { reply_markup: mainKeyboard });
+      return;
+    }
+    await sendMessage(env, chatId, "ပါတနာထံ သတိပေးချက်ပို့ရန် တောင်းဆိုပါ။ ပါတနာက ကိုယ်တိုင်ခွင့်ပြုပြီးမှသာ ပို့ပါမယ်။ ရာသီလာခါနီး ခန့်မှန်းချက်နဲ့ ရာသီစတင်ကြောင်း အသိပေးချက် နှစ်မျိုးလုံး ပါဝင်ပါတယ်။",
+      { reply_markup: { inline_keyboard: links.results.map(link => [{ text: (link.partner_name || "ပါတနာ") + (link.partner_reminders_allowed ? " — ဖွင့်ထားသည်" : " — သဘောတူညီချက် တောင်းမယ်"), callback_data: "partner:request:" + link.id }]) } });
     return;
   }
   if (value === "/ai_off") {
@@ -311,6 +383,48 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
   if (!telegramUserId || !chatId || callback.message?.chat?.type !== "private") return;
   const user = await ensureUser(env, telegramUserId, callback.from?.first_name);
   if (!user) return;
+
+  const requestReminder = /^partner:request:([0-9a-f-]{36})$/i.exec(callback.data || "");
+  if (requestReminder) {
+    const link = await env.DB.prepare("SELECT p.id, p.partner_reminders_allowed, partner.telegram_user_id AS partner_telegram_user_id FROM partner_links p JOIN users partner ON partner.id = p.partner_user_id WHERE p.id = ? AND p.owner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1").bind(requestReminder[1], user.id).first<{id:string;partner_reminders_allowed:number;partner_telegram_user_id:string|null}>();
+    if (!link || !link.partner_telegram_user_id) {
+      await sendMessage(env, chatId, "Partner link သို့မဟုတ် Telegram chat မရနိုင်ပါ။ ပါတနာက @OurHerdaysbot ကို အရင်ဖွင့်ပြီး /start ပို့ထားရပါမယ်။", { reply_markup: mainKeyboard });
+      return;
+    }
+    if (link.partner_reminders_allowed === 1) {
+      await sendMessage(env, chatId, "ဒီပါတနာက သတိပေးချက်ကို ခွင့်ပြုပြီးသားပါ။ ပိတ်ရန် /partner_reminders_off ကို ပို့ပါ။", { reply_markup: mainKeyboard });
+      return;
+    }
+    await env.DB.prepare("UPDATE partner_links SET remind_upcoming = 1, remind_started = 1, reminder_consent_requested_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND owner_user_id = ? AND status = 'accepted' AND share_period_data = 1").bind(link.id, user.id).run();
+    try {
+      await sendMessage(env, Number(link.partner_telegram_user_id), "💛 သင့်ပါတနာက Her days မှာ ရာသီလာခါနီး ခန့်မှန်းသတိပေးချက်နဲ့ ရာသီစတင်ကြောင်း အသိပေးချက်တွေကို သင့်ဆီပို့ဖို့ ခွင့်ပြုချက်တောင်းထားပါတယ်။ ခွင့်ပြုမှသာ ဒီသတိပေးချက်တွေ ပို့ပါမယ်။",
+        { reply_markup: { inline_keyboard: [[{text:"✅ သဘောတူမယ်",callback_data:"partner:consent:"+link.id}],[{text:"မသဘောတူပါ",callback_data:"partner:decline:"+link.id}]] } });
+      await sendMessage(env, chatId, "ပါတနာထံ ခွင့်ပြုချက်တောင်းစာ ပို့ပြီးပါပြီ။ ပါတနာက သဘောတူမှသာ သတိပေးချက် စတင်ပို့ပါမယ်။", { reply_markup: mainKeyboard });
+    } catch {
+      await sendMessage(env, chatId, "ပါတနာထံ Telegram စာမပို့နိုင်ပါ။ ပါတနာက @OurHerdaysbot ကို ဖွင့်ပြီး /start ပို့ထားကြောင်း စစ်ပါ။", { reply_markup: mainKeyboard });
+    }
+    return;
+  }
+
+  const consentReminder = /^partner:(consent|decline):([0-9a-f-]{36})$/i.exec(callback.data || "");
+  if (consentReminder) {
+    const link = await env.DB.prepare("SELECT p.id, p.owner_user_id, owner.telegram_user_id AS owner_telegram_user_id FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id WHERE p.id = ? AND p.partner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1 AND p.reminder_consent_requested_at IS NOT NULL").bind(consentReminder[2], user.id).first<{id:string;owner_user_id:string;owner_telegram_user_id:string|null}>();
+    if (!link) {
+      await sendMessage(env, chatId, "ဒီသတိပေးချက်တောင်းဆိုမှု မရှိတော့ပါ၊ သို့မဟုတ် period data sharing ခွင့်ပြုချက် မရှိပါ။", { reply_markup: mainKeyboard });
+      return;
+    }
+    if (consentReminder[1] === "consent") {
+      await env.DB.prepare("UPDATE partner_links SET partner_reminders_allowed = 1, partner_reminders_consented_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), reminder_consent_requested_at = NULL WHERE id = ? AND partner_user_id = ?").bind(link.id, user.id).run();
+      await sendMessage(env, chatId, "သဘောတူညီချက်ကို သိမ်းပြီးပါပြီ။ ရာသီလာခါနီးနဲ့ ရာသီစတင်ချိန် သတိပေးချက်တွေကို ပို့ပါမယ်။ ပိတ်ရန် /partner_reminders_off ကို ပို့နိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+      if (link.owner_telegram_user_id) await sendMessage(env, Number(link.owner_telegram_user_id), "ပါတနာက သတိပေးချက်ပို့ရန် ခွင့်ပြုပြီးပါပြီ။", { reply_markup: mainKeyboard }).catch(() => undefined);
+    } else {
+      await env.DB.prepare("UPDATE partner_links SET partner_reminders_allowed = 0, remind_upcoming = 0, remind_started = 0, reminder_consent_requested_at = NULL WHERE id = ? AND partner_user_id = ?").bind(link.id, user.id).run();
+      await sendMessage(env, chatId, "သတိပေးချက်ကို မဖွင့်ထားပါ။ သင့်ပါတနာထံ သတိပေးချက် မပို့ပါ။", { reply_markup: mainKeyboard });
+      if (link.owner_telegram_user_id) await sendMessage(env, Number(link.owner_telegram_user_id), "ပါတနာက သတိပေးချက်ကို ခွင့်မပြုထားပါ။ သတိပေးချက် မပို့ပါ။", { reply_markup: mainKeyboard }).catch(() => undefined);
+    }
+    return;
+  }
+
   switch (callback.data) {
     case "ai:decline":
       await sendMessage(env, chatId, "AI ကို မဖွင့်ထားပါ။ ရာသီမှတ်တမ်းကို AI ဆီ မပို့ပါ။", { reply_markup: mainKeyboard });
@@ -336,8 +450,9 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
       break;
     case "period:today": {
       const today = yangonToday();
-      await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
+      const inserted = await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
         .bind(crypto.randomUUID(), user.id, today).run();
+      if (inserted.meta.changes) await notifyPartnerPeriodStarted(env, user.id, today);
       await env.DB.prepare("UPDATE users SET last_period_start = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
         .bind(today, user.id).run();
       await sendMessage(env, chatId, `ယနေ့ (${today}) ကို ရာသီစတင်ရက်အဖြစ် မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboard });
@@ -621,9 +736,10 @@ app.patch("/api/profile", async (c) => {
   try {
     await c.env.DB.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...values, userId).run();
     if ("lastPeriodStart" in body && typeof body.lastPeriodStart === "string") {
-      await c.env.DB.prepare(
+      const inserted = await c.env.DB.prepare(
         "INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)"
       ).bind(crypto.randomUUID(), userId, body.lastPeriodStart).run();
+      if (inserted.meta.changes && body.lastPeriodStart === yangonToday()) await notifyPartnerPeriodStarted(c.env, userId, body.lastPeriodStart);
     }
     const user = await c.env.DB.prepare(
       "SELECT id, display_name, timezone, mode, date_of_birth, cycle_length_days, period_length_days, last_period_start, created_at, updated_at FROM users WHERE id = ?"
@@ -708,6 +824,7 @@ app.post("/api/periods", async (c) => {
     const period = await c.env.DB.prepare(
       "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE id = ? AND user_id = ?"
     ).bind(id, userId).first();
+    if (body.startDate === yangonToday()) await notifyPartnerPeriodStarted(c.env, userId, body.startDate);
     return c.json({ period }, 201);
   } catch (error) {
     console.error("Period creation failed", error instanceof Error ? error.name : "UnknownError");
@@ -746,6 +863,7 @@ app.patch("/api/periods/:id", async (c) => {
     const period = await c.env.DB.prepare(
       "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE id = ? AND user_id = ?"
     ).bind(id, userId).first();
+    if (current.start_date !== startDate && startDate === yangonToday()) await notifyPartnerPeriodStarted(c.env, userId, startDate);
     return c.json({ period });
   } catch (error) {
     console.error("Period update failed", error instanceof Error ? error.name : "UnknownError");
@@ -899,4 +1017,8 @@ app.onError((error, c) => {
   return c.json({ error: "Internal server error" }, 500);
 });
 
-export default app;
+export default Object.assign(app, {
+  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(sendUpcomingPartnerReminders(env));
+  }
+});

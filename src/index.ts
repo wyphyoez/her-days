@@ -273,12 +273,12 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
           .bind(value, value, user.id).run();
         const inserted = await env.DB.prepare("INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)")
           .bind(crypto.randomUUID(), user.id, value).run();
-        if (inserted.meta.changes && value === yangonToday()) await notifyPartnerPeriodStarted(env, user.id, value);
+        if (inserted.meta.changes) await notifyPartnerPeriodStarted(env, user.id, value);
         await sendMessage(env, chatId, `နောက်ဆုံးရာသီစတင်ရက် ${value} ကို သိမ်းပြီးပါပြီ။ ခန့်မှန်းချက်ကို စစ်ကြည့်နိုင်ပါပြီ။`, { reply_markup: mainKeyboardFor(user.gender) });
       } else {
         const inserted = await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
           .bind(crypto.randomUUID(), user.id, value).run();
-        if (inserted.meta.changes && value === yangonToday()) await notifyPartnerPeriodStarted(env, user.id, value);
+        if (inserted.meta.changes) await notifyPartnerPeriodStarted(env, user.id, value);
         await env.DB.prepare("UPDATE users SET last_period_start = CASE WHEN last_period_start IS NULL OR last_period_start < ? THEN ? ELSE last_period_start END, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
           .bind(value, value, user.id).run();
         await sendMessage(env, chatId, `ရာသီစတင်ရက် ${value} ကို မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboardFor(user.gender) });
@@ -763,7 +763,7 @@ app.patch("/api/profile", async (c) => {
       const inserted = await c.env.DB.prepare(
         "INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)"
       ).bind(crypto.randomUUID(), userId, body.lastPeriodStart).run();
-      if (inserted.meta.changes && body.lastPeriodStart === yangonToday()) await notifyPartnerPeriodStarted(c.env, userId, body.lastPeriodStart);
+      if (inserted.meta.changes) await notifyPartnerPeriodStarted(c.env, userId, body.lastPeriodStart);
     }
     const user = await c.env.DB.prepare(
       "SELECT id, display_name, timezone, mode, date_of_birth, cycle_length_days, period_length_days, last_period_start, created_at, updated_at FROM users WHERE id = ?"
@@ -848,7 +848,7 @@ app.post("/api/periods", async (c) => {
     const period = await c.env.DB.prepare(
       "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE id = ? AND user_id = ?"
     ).bind(id, userId).first();
-    if (body.startDate === yangonToday()) await notifyPartnerPeriodStarted(c.env, userId, body.startDate);
+    await notifyPartnerPeriodStarted(c.env, userId, body.startDate);
     return c.json({ period }, 201);
   } catch (error) {
     console.error("Period creation failed", error instanceof Error ? error.name : "UnknownError");
@@ -887,7 +887,7 @@ app.patch("/api/periods/:id", async (c) => {
     const period = await c.env.DB.prepare(
       "SELECT id, start_date, end_date, flow, symptoms_json, notes, created_at FROM period_logs WHERE id = ? AND user_id = ?"
     ).bind(id, userId).first();
-    if (current.start_date !== startDate && startDate === yangonToday()) await notifyPartnerPeriodStarted(c.env, userId, startDate);
+    if (current.start_date !== startDate) await notifyPartnerPeriodStarted(c.env, userId, startDate);
     return c.json({ period });
   } catch (error) {
     console.error("Period update failed", error instanceof Error ? error.name : "UnknownError");

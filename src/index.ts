@@ -235,7 +235,7 @@ async function sendUpcomingPartnerReminders(env: Env) {
 async function handleUserText(env: Env, telegramUserId: number, chatId: number, name: string | undefined, text: string) {
   const user = await ensureUser(env, telegramUserId, name);
   if (!user) {
-    await sendMessage(env, chatId, "ပရိုဖိုင်ကို ဖန်တီးမရပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboardFor(user.gender) });
+    await sendMessage(env, chatId, "ပရိုဖိုင်ကို ဖန်တီးမရပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboardFor(null) });
     return;
   }
   const value = text.trim();

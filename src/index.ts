@@ -950,9 +950,13 @@ app.patch("/api/partners/:id", async (c) => {
   const userId = await apiUserId(c); if (!userId) return jsonError(c, 401, "Unauthorized");
   let body: unknown; try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
   if (!isPlainObject(body) || typeof body.sharePeriodData !== "boolean") return jsonError(c, 400, "sharePeriodData must be true or false");
-  const result = await c.env.DB.prepare("UPDATE partner_links SET share_period_data = ? WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(body.sharePeriodData ? 1 : 0, c.req.param("id"), userId).run();
+  // Revoking data sharing also revokes reminder permission. If sharing is enabled again later,
+  // the partner must explicitly consent to reminders again; old consent must not silently resume.
+  const result = body.sharePeriodData
+    ? await c.env.DB.prepare("UPDATE partner_links SET share_period_data = 1 WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(c.req.param("id"), userId).run()
+    : await c.env.DB.prepare("UPDATE partner_links SET share_period_data = 0, partner_reminders_allowed = 0, remind_upcoming = 0, remind_started = 0, reminder_consent_requested_at = NULL WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(c.req.param("id"), userId).run();
   if (!result.meta.changes) return jsonError(c, 404, "Accepted partner link not found");
-  return c.json({ ok: true, sharePeriodData: body.sharePeriodData });
+  return c.json({ ok: true, sharePeriodData: body.sharePeriodData, reminderConsentRequired: body.sharePeriodData });
 });
 app.get("/api/partners/:id/periods", async (c) => {
   const userId = await apiUserId(c); if (!userId) return jsonError(c, 401, "Unauthorized");

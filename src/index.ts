@@ -193,7 +193,7 @@ async function sendPartnerReminder(env: Env, linkId: string, telegramUserId: str
     if (!Number.isSafeInteger(chatId) || chatId <= 0) throw new Error("Invalid partner Telegram ID");
     const message = type === "upcoming"
       ? "🌸 သင့်ပါတနာ၏ ရာသီလာနိုင်သည့်ရက် မနက်ဖြန်ဖြစ်နိုင်ပါတယ်။ ဒါဟာ ခန့်မှန်းချက်သာဖြစ်ပြီး အတိအကျ မဟုတ်နိုင်ပါ။"
-      : "🌸 သင့်ပါတနာက ရာသီစတင်ကြောင်း Her days မှာ မှတ်တမ်းတင်လိုက်ပါတယ်။";
+      : `🌸 သင့်ပါတနာက ရာသီစတင်ရက် ${eventDate} ကို Her days မှာ မှတ်တမ်းတင်လိုက်ပါတယ်။`;
     await sendMessage(env, chatId, message);
     await env.DB.prepare("UPDATE partner_reminder_deliveries SET status = 'sent', sent_at = ? WHERE link_id = ? AND reminder_type = ? AND event_date = ?")
       .bind(now, linkId, type, eventDate).run();
@@ -205,7 +205,8 @@ async function sendPartnerReminder(env: Env, linkId: string, telegramUserId: str
 }
 
 async function notifyPartnerPeriodStarted(env: Env, ownerUserId: string, startDate: string) {
-  if (startDate !== yangonToday()) return;
+  // Notify when a period-start record is newly created, even if the user enters a past start date.
+  // Call sites are gated on a newly inserted record to avoid notifications for duplicate entries.
   try {
     const links = await env.DB.prepare(
       "SELECT p.id AS link_id, partner.telegram_user_id AS partner_telegram_user_id FROM partner_links p JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1 AND p.partner_reminders_allowed = 1 AND p.remind_started = 1 AND partner.telegram_user_id IS NOT NULL"

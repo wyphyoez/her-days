@@ -210,6 +210,11 @@
     const p = state.profile || {};
     const name = p.display_name || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) || "မင်္ဂလာပါ";
     $("welcome-title").textContent = name + " ရေ ♡";
+    $("welcome-subtitle").textContent = p.gender === "male"
+      ? "ပါတနာကို နားလည်ပေးဖို့နဲ့ အတူတူဂရုစိုက်ဖို့။"
+      : "ဒီနေ့ ကိုယ့်အတွက် အချိန်လေးပေးပါ။";
+    $("hero-flower").textContent = p.gender === "male" ? "♡" : "✿";
+    $("hero-flower").setAttribute("aria-label", p.gender === "male" ? "Partner care" : "Self care");
     $("profile-name").textContent = p.display_name || "မသတ်မှတ်ရသေး";
     $("profile-cycle").textContent = (p.cycle_length_days || 28) + " ရက်";
     $("cycle-length").textContent = (p.cycle_length_days || 28) + " ရက်";
@@ -219,7 +224,16 @@
     const male = p.gender === "male";
     ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).classList.toggle("hidden", male));
     document.querySelectorAll('#bottom-nav [data-target="predictions"], #bottom-nav [data-target="periods"]').forEach(el => el.classList.toggle("hidden", male));
-    $("partners-panel").querySelector(".field-hint").textContent = male ? "ပါတနာရဲ့ ဖိတ်ခေါ်ကုဒ်ကို ထည့်ပြီး ချိတ်ဆက်နိုင်ပါတယ်။" : "ပါတနာကို ချိတ်ဆက်ဖို့ ဖိတ်ခေါ်ကုဒ် ဖန်တီးပြီး သူ့ကိုပေးပါ။ ရာသီမှတ်တမ်းမျှဝေမှုက ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။";
+    $("partners-panel").querySelector(".field-hint").textContent = male
+      ? "ပါတနာထံမှ ရရှိထားသော ဖိတ်ခေါ်ကုဒ်ကို ထည့်ပြီး ချိတ်ဆက်ပါ။ မျှဝေခွင့်ပြုထားသော အချက်အလက်များကိုသာ မြင်နိုင်ပါတယ်။"
+      : "ပါတနာကို ဖိတ်ခေါ်ပြီး မျှဝေလိုသော အချက်အလက်ကို ကိုယ်တိုင်ရွေးချယ်ပါ။ ရာသီမှတ်တမ်းမျှဝေမှုကို ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။";
+    $("partner-accept-form").querySelector("label").textContent = male
+      ? "ပါတနာထံမှ ရရှိထားသော ၈ လုံးဖိတ်ခေါ်ကုဒ်"
+      : "ပါတနာထံမှ ရရှိထားသော ၈ လုံးကုဒ်";
+    $("create-partner-invite").textContent = male ? "＋ ဖိတ်ခေါ်ကုဒ် အသစ်ဖန်တီးရန်" : "＋ ပါတနာဖိတ်ခေါ်ကုဒ် ဖန်တီးရန်";
+    $("partners-panel").querySelector("h2").textContent = male ? "ပါတနာနှင့် ချိတ်ဆက်မှု" : "ပါတနာ";
+    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).setAttribute("aria-hidden", String(male)));
+    document.body.dataset.profileReady = "true";
   }
   function renderPredictions() {
     const p = state.predictions;

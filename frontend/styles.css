@@ -7,3 +7,25 @@
 .brand{gap:9px;text-decoration:none}.brand-mark{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:15px;background:linear-gradient(145deg,#fff5f6,#f9dce3);box-shadow:0 4px 12px rgba(185,76,105,.12);overflow:hidden;flex:0 0 42px}.brand-mark svg{width:100%;height:100%;display:block}.brand-wordmark{font-family:Georgia,"Times New Roman",serif;font-weight:600;letter-spacing:-.045em;font-size:23px;color:#a94360}.brand:focus-visible{outline:2px solid #c94f70;outline-offset:4px;border-radius:12px}
 
 .gender-choice{border:1px solid var(--line);border-radius:16px;padding:12px;margin:16px 0;background:#fff}.gender-choice legend{font-size:12px;font-weight:750;padding:0 5px;color:var(--ink)}.gender-option{display:flex!important;align-items:flex-start;gap:10px;margin:8px 0!important;padding:12px;border:1px solid var(--line);border-radius:13px;cursor:pointer}.gender-option:has(input:checked){border-color:#d28b9a;background:#fff5f7}.gender-option input{width:18px!important;height:18px!important;min-height:18px!important;margin:2px 0 0!important;accent-color:var(--rose);flex:none}.gender-option span{display:grid;gap:3px}.gender-option strong{font-size:13px;color:var(--ink)}.gender-option small{font-size:11px;color:var(--muted);font-weight:400}.gender-choice .field-hint{margin:10px 2px 2px}
+
+
+/* Gender-specific navigation and partner-first layout */
+body[data-gender="male"] .cycle-profile-row { display: none; }
+body[data-gender="male"] .bottom-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#partners-panel { display: flex; flex-direction: column; }
+#partners-panel > .section-heading { order: 0; }
+#partners-panel > .field-hint { order: 1; }
+#partner-accept-form { order: 2; }
+#create-partner-invite { order: 3; }
+#partner-invite-result { order: 4; }
+#partner-list { order: 5; }
+#shared-periods { order: 6; }
+body[data-gender="female"] #partner-accept-form { order: 4; }
+body[data-gender="female"] #create-partner-invite { order: 2; }
+body[data-gender="female"] #partner-invite-result { order: 3; }
+body[data-gender="male"] #partners-panel .partner-accept-form { background: #f4f7f2; border-color: #dfe8dc; }
+body[data-gender="male"] #partners-panel .partner-accept-form label { color: #4d6652; }
+body[data-gender="male"] #partners-panel #create-partner-invite { background: #edf2ec; color: #4d6652; }
+body[data-gender="male"] .hero-flower { background: #edf2ec; color: #748b78; }
+body[data-gender="male"] .eyebrow { color: #64816b; }
+body[data-gender="male"] .welcome-row { padding-bottom: 16px; }

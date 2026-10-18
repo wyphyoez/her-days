@@ -48,16 +48,22 @@ app.use("/api/*", cors({
 app.get("/", (c) => c.json({ name: c.env.APP_NAME || "Her days", status: "ok" }));
 app.get("/health", (c) => c.json({ ok: true, service: "her-days-api" }));
 
-const mainKeyboard = {
-  keyboard: [
-    [{ text: "👤 ပရိုဖိုင်" }, { text: "🩸 ရာသီမှတ်တမ်း" }],
-    [{ text: "📅 ခန့်မှန်းချက်" }, { text: "💬 အကူအညီ" }],
-    [{ text: "🤖 AI Agent" }],
-    [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
-  ],
-  resize_keyboard: true,
-  is_persistent: true
-};
+function mainKeyboardFor(gender?: string | null) {
+  const keyboard = gender === "male"
+    ? [
+        [{ text: "👤 ပရိုဖိုင်" }, { text: "💞 ပါတနာ" }],
+        [{ text: "💬 အကူအညီ" }, { text: "🤖 AI Agent" }],
+        [{ text: "🔔 Partner Reminder" }],
+        [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
+      ]
+    : [
+        [{ text: "👤 ပရိုဖိုင်" }, { text: "🩸 ရာသီမှတ်တမ်း" }],
+        [{ text: "📅 ခန့်မှန်းချက်" }, { text: "💬 အကူအညီ" }],
+        [{ text: "💞 ပါတနာ" }, { text: "🤖 AI Agent" }],
+        [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
+      ];
+  return { keyboard, resize_keyboard: true, is_persistent: true };
+}
 const periodKeyboard = {
   inline_keyboard: [
     [{ text: "🩸 ယနေ့ ရာသီစတင်", callback_data: "period:today" }],
@@ -133,10 +139,10 @@ async function ensureUser(env: Env, telegramUserId: number, name?: string) {
       .bind(name, String(telegramUserId)).run();
   }
   return env.DB.prepare(
-    "SELECT id, display_name, cycle_length_days, period_length_days, last_period_start, conversation_state FROM users WHERE telegram_user_id = ?"
+    "SELECT id, display_name, cycle_length_days, period_length_days, last_period_start, conversation_state, gender FROM users WHERE telegram_user_id = ?"
   ).bind(String(telegramUserId)).first<{
     id: string; display_name: string | null; cycle_length_days: number; period_length_days: number;
-    last_period_start: string | null; conversation_state: string | null;
+    last_period_start: string | null; conversation_state: string | null; gender: string | null;
   }>();
 }
 async function setState(env: Env, userId: string, state: string | null) {
@@ -229,13 +235,13 @@ async function sendUpcomingPartnerReminders(env: Env) {
 async function handleUserText(env: Env, telegramUserId: number, chatId: number, name: string | undefined, text: string) {
   const user = await ensureUser(env, telegramUserId, name);
   if (!user) {
-    await sendMessage(env, chatId, "ပရိုဖိုင်ကို ဖန်တီးမရပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "ပရိုဖိုင်ကို ဖန်တီးမရပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboardFor(null) });
     return;
   }
   const value = text.trim();
   const mainMenuActions = new Set([
     "/start", "/help", "/profile", "/period", "/predictions", "/privacy", "/cancel", "/ai", "/ai_off", "/partner_reminders", "/partner_reminders_off",
-    "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy", "❌ ပယ်ဖျက်မယ်", "🤖 AI Agent"
+    "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy", "❌ ပယ်ဖျက်မယ်", "🤖 AI Agent", "💞 ပါတနာ", "🔔 Partner Reminder"
   ]);
   // A main-menu action must cancel any pending text-input flow first.
   if (user.conversation_state && mainMenuActions.has(value)) {
@@ -247,18 +253,18 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
       const min = user.conversation_state === "profile_cycle" ? 15 : 1;
       const max = user.conversation_state === "profile_cycle" ? 60 : 15;
       if (!Number.isInteger(number) || number < min || number > max) {
-        await sendMessage(env, chatId, `ရက်အရေအတွက်ကို ${min} မှ ${max} ကြား ကိန်းပြည့်နဲ့ ထည့်ပါ။`, { reply_markup: mainKeyboard });
+        await sendMessage(env, chatId, `ရက်အရေအတွက်ကို ${min} မှ ${max} ကြား ကိန်းပြည့်နဲ့ ထည့်ပါ။`, { reply_markup: mainKeyboardFor(user.gender) });
         return;
       }
       const column = user.conversation_state === "profile_cycle" ? "cycle_length_days" : "period_length_days";
       await env.DB.prepare(`UPDATE users SET ${column} = ?, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
         .bind(number, user.id).run();
-      await sendMessage(env, chatId, `သိမ်းပြီးပါပြီ။ ${user.conversation_state === "profile_cycle" ? "Cycle length" : "Period length"} ကို ${number} ရက်အဖြစ် သတ်မှတ်ထားပါတယ်။`, { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, `သိမ်းပြီးပါပြီ။ ${user.conversation_state === "profile_cycle" ? "Cycle length" : "Period length"} ကို ${number} ရက်အဖြစ် သတ်မှတ်ထားပါတယ်။`, { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     if (user.conversation_state === "profile_lastPeriod" || user.conversation_state === "period_start") {
       if (!isValidPeriodDate(value, yangonToday())) {
-        await sendMessage(env, chatId, "အတိတ် သို့မဟုတ် ယနေ့ရက်စွဲကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-17", { reply_markup: mainKeyboard });
+        await sendMessage(env, chatId, "အတိတ် သို့မဟုတ် ယနေ့ရက်စွဲကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-17", { reply_markup: mainKeyboardFor(user.gender) });
         return;
       }
       if (user.conversation_state === "profile_lastPeriod") {
@@ -267,32 +273,44 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
         const inserted = await env.DB.prepare("INSERT OR IGNORE INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?)")
           .bind(crypto.randomUUID(), user.id, value).run();
         if (inserted.meta.changes && value === yangonToday()) await notifyPartnerPeriodStarted(env, user.id, value);
-        await sendMessage(env, chatId, `နောက်ဆုံးရာသီစတင်ရက် ${value} ကို သိမ်းပြီးပါပြီ။ ခန့်မှန်းချက်ကို စစ်ကြည့်နိုင်ပါပြီ။`, { reply_markup: mainKeyboard });
+        await sendMessage(env, chatId, `နောက်ဆုံးရာသီစတင်ရက် ${value} ကို သိမ်းပြီးပါပြီ။ ခန့်မှန်းချက်ကို စစ်ကြည့်နိုင်ပါပြီ။`, { reply_markup: mainKeyboardFor(user.gender) });
       } else {
         const inserted = await env.DB.prepare("INSERT INTO period_logs (id, user_id, start_date) VALUES (?, ?, ?) ON CONFLICT(user_id,start_date) DO NOTHING")
           .bind(crypto.randomUUID(), user.id, value).run();
         if (inserted.meta.changes && value === yangonToday()) await notifyPartnerPeriodStarted(env, user.id, value);
         await env.DB.prepare("UPDATE users SET last_period_start = CASE WHEN last_period_start IS NULL OR last_period_start < ? THEN ? ELSE last_period_start END, conversation_state = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
           .bind(value, value, user.id).run();
-        await sendMessage(env, chatId, `ရာသီစတင်ရက် ${value} ကို မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboard });
+        await sendMessage(env, chatId, `ရာသီစတင်ရက် ${value} ကို မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboardFor(user.gender) });
       }
       return;
     }
   }
 
+  if (value === "💞 ပါတနာ") {
+    await sendMessage(env, chatId, "💞 Partner ချိတ်ဆက်မှု၊ မျှဝေခွင့်နှင့် Reminder consent ကို Mini App ရဲ့ Partner နေရာမှာ စီမံနိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
+    return;
+  }
+  if (value === "🔔 Partner Reminder") {
+    await sendMessage(env, chatId, "Partner Reminder ကို စီမံရန် /partner_reminders ပို့ပါ။ ပို့မည့်အချက်အလက်အတွက် ပါတနာ၏ သဘောတူညီချက် လိုအပ်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
+    return;
+  }
+  if (user.gender === "male" && ["/period", "/predictions", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်"].includes(value)) {
+    await sendMessage(env, chatId, "ဒီလုပ်ဆောင်ချက်က Female profile အတွက်ပါ။ Partner ချိတ်ဆက်မှုနဲ့ ခွင့်ပြုထားတဲ့ အချက်အလက်များကို Mini App မှာ ကြည့်နိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
+    return;
+  }
   if (value === "/ai" || value === "🤖 AI Agent") {
     await sendMessage(env, chatId, "🤖 Her days AI Agent\\n\\nAI ကို အသုံးပြုရန် သဘောတူညီချက်လိုအပ်ပါတယ်။ သင်ပို့တဲ့မေးခွန်းကို Groq AI ဆီ ပို့မယ်။ ပုံမှန်ရွေးချယ်မှုမှာ ရာသီမှတ်တမ်းကို မပို့ပါ။ မှတ်တမ်းကို မျှဝေလိုပါက သီးခြားခွင့်ပြုနိုင်ပါတယ်။ AI သည် ဆရာဝန်အစားမဟုတ်ပါ။", { reply_markup: { inline_keyboard: [[{ text: "✅ AI Chat သာ ဖွင့်မယ်", callback_data: "ai:consent_chat" }], [{ text: "🩸 နောက်ဆုံးရာသီရက် ၃ ခုပါ မျှဝေမယ်", callback_data: "ai:consent_history" }], [{ text: "မဖွင့်တော့ပါ", callback_data: "ai:decline" }]] } });
     return;
   }
   if (value === "/partner_reminders_off") {
     await env.DB.prepare("UPDATE partner_links SET remind_upcoming = 0, remind_started = 0, partner_reminders_allowed = 0, reminder_consent_requested_at = NULL WHERE owner_user_id = ? OR partner_user_id = ?").bind(user.id, user.id).run();
-    await sendMessage(env, chatId, "ပါတနာသတိပေးချက်များကို ပိတ်လိုက်ပါပြီ။ ထပ်ဖွင့်လိုပါက /partner_reminders ကို ပို့ပါ။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "ပါတနာသတိပေးချက်များကို ပိတ်လိုက်ပါပြီ။ ထပ်ဖွင့်လိုပါက /partner_reminders ကို ပို့ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
   if (value === "/partner_reminders") {
     const links = await env.DB.prepare("SELECT p.id, partner.display_name AS partner_name, p.partner_reminders_allowed FROM partner_links p JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1 ORDER BY p.created_at DESC LIMIT 10").bind(user.id).all<{id:string;partner_name:string|null;partner_reminders_allowed:number}>();
     if (!links.results.length) {
-      await sendMessage(env, chatId, "သတိပေးချက်ဖွင့်ရန် လက်ခံပြီးသား Partner link တစ်ခုနဲ့ period data sharing ခွင့်ပြုချက် လိုအပ်ပါတယ်။ Mini App ရဲ့ Partner setting မှာ အရင်ဖွင့်ပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "သတိပေးချက်ဖွင့်ရန် လက်ခံပြီးသား Partner link တစ်ခုနဲ့ period data sharing ခွင့်ပြုချက် လိုအပ်ပါတယ်။ Mini App ရဲ့ Partner setting မှာ အရင်ဖွင့်ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     await sendMessage(env, chatId, "ပါတနာထံ သတိပေးချက်ပို့ရန် တောင်းဆိုပါ။ ပါတနာက ကိုယ်တိုင်ခွင့်ပြုပြီးမှသာ ပို့ပါမယ်။ ရာသီလာခါနီး ခန့်မှန်းချက်နဲ့ ရာသီစတင်ကြောင်း အသိပေးချက် နှစ်မျိုးလုံး ပါဝင်ပါတယ်။",
@@ -301,12 +319,12 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
   }
   if (value === "/ai_off") {
     await env.DB.prepare("UPDATE ai_consents SET ai_enabled = 0, share_period_history = 0, revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id = ?").bind(user.id).run();
-    await sendMessage(env, chatId, "AI ကို ပိတ်လိုက်ပါပြီ။ ရာသီမှတ်တမ်းကို AI ဆီ မပို့တော့ပါ။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "AI ကို ပိတ်လိုက်ပါပြီ။ ရာသီမှတ်တမ်းကို AI ဆီ မပို့တော့ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
   if (value === "/cancel" || value === "❌ ပယ်ဖျက်မယ်") {
     await setState(env, user.id, null);
-    await sendMessage(env, chatId, "လက်ရှိလုပ်ဆောင်ချက်ကို ပယ်ဖျက်လိုက်ပါပြီ။ Menu ကနေ ပြန်ရွေးနိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "လက်ရှိလုပ်ဆောင်ချက်ကို ပယ်ဖျက်လိုက်ပါပြီ။ Menu ကနေ ပြန်ရွေးနိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
   if (value === "/start" || value === "/help" || value === "💬 အကူအညီ") {
@@ -316,7 +334,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     }
     await sendMessage(env, chatId,
       "မင်္ဂလာပါ။ Her days မှ ကြိုဆိုပါတယ်။\n\n👤 ပရိုဖိုင် — cycle နဲ့ ရာသီအချက်အလက် ပြင်ဆင်ရန်\n🩸 ရာသီမှတ်တမ်း — ရာသီစတင်/ပြီးဆုံးရက် မှတ်ရန်\n📅 ခန့်မှန်းချက် — နောက်ရာသီနဲ့ fertile window ကို ခန့်မှန်းရန်\n\nProfile, Period Tracking, Predictions နဲ့ သီးခြားသဘောတူညီချက်ပေးပြီး အသုံးပြုနိုင်တဲ့ AI Agent ကို အသုံးပြုနိုင်ပါတယ်။",
-      { reply_markup: mainKeyboard });
+      { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
   if (value === "👤 ပရိုဖိုင်" || value === "/profile") {
@@ -328,35 +346,35 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     return;
   }
   if (value === "📅 ခန့်မှန်းချက်" || value === "/predictions") {
-    await sendMessage(env, chatId, await predictions(env, user.id), { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, await predictions(env, user.id), { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
   if (value === "🔒 Privacy" || value === "/privacy") {
-    await sendMessage(env, chatId, "သင့်ရာသီမှတ်တမ်းကို မျှဝေခွင့်မပေးမချင်း AI ဆီ မပို့ပါ။ AI အသုံးပြုမှုကို /ai မှာ သဘောတူနိုင်ပြီး /ai_off နဲ့ အချိန်မရွေး ပိတ်နိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "သင့်ရာသီမှတ်တမ်းကို မျှဝေခွင့်မပေးမချင်း AI ဆီ မပို့ပါ။ AI အသုံးပြုမှုကို /ai မှာ သဘောတူနိုင်ပြီး /ai_off နဲ့ အချိန်မရွေး ပိတ်နိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
   if (value === "💬 အကူအညီ") {
-    await sendMessage(env, chatId, "AI Agent ကို စတင်ရန် /ai ကို ပို့ပါ။ AI ကို ပိတ်ရန် /ai_off ကို ပို့နိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "AI Agent ကို စတင်ရန် /ai ကို ပို့ပါ။ AI ကို ပိတ်ရန် /ai_off ကို ပို့နိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
   const consent = await env.DB.prepare("SELECT ai_enabled, share_period_history FROM ai_consents WHERE user_id = ?").bind(user.id).first<{ ai_enabled: number; share_period_history: number }>();
   if (consent?.ai_enabled === 1) {
     if (env.AI_ENABLED !== "true") {
-      await sendMessage(env, chatId, "AI ကို server ဘက်မှာ ယာယီပိတ်ထားပါတယ်။ သင့်မေးခွန်းနဲ့ မှတ်တမ်းကို AI ဆီ မပို့ထားပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "AI ကို server ဘက်မှာ ယာယီပိတ်ထားပါတယ်။ သင့်မေးခွန်းနဲ့ မှတ်တမ်းကို AI ဆီ မပို့ထားပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     if (value.length > 500) {
-      await sendMessage(env, chatId, "မေးခွန်းကို စာလုံး ၅၀၀ အတွင်း တိုတိုရေးပေးပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "မေးခွန်းကို စာလုံး ၅၀၀ အတွင်း တိုတိုရေးပေးပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     const keyConfigured = [env.GROQ_API_KEY_1, env.GROQ_API_KEY_2, env.GROQ_API_KEY_3, env.GROQ_API_KEY_4, env.GROQ_API_KEY_5].some(key => typeof key === "string" && key.length > 0);
     if (!keyConfigured) {
-      await sendMessage(env, chatId, "AI ဝန်ဆောင်မှုကို မပြင်ဆင်ရသေးပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "AI ဝန်ဆောင်မှုကို မပြင်ဆင်ရသေးပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     const usage = await env.DB.prepare("INSERT INTO ai_usage (user_id, usage_date, request_count) VALUES (?, ?, 1) ON CONFLICT(user_id, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE request_count < 10").bind(user.id, yangonToday()).run();
     if (!usage.meta.changes) {
-      await sendMessage(env, chatId, "ဒီနေ့ AI မေးခွန်း ၁၀ ကြိမ် အသုံးပြုပြီးပါပြီ။ မနက်ဖြန် ပြန်မေးနိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ဒီနေ့ AI မေးခွန်း ၁၀ ကြိမ် အသုံးပြုပြီးပါပြီ။ မနက်ဖြန် ပြန်မေးနိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     let periodDates: string[] = [];
@@ -366,14 +384,14 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     }
     try {
       const answer = await createGroqAnswer(env, value, periodDates);
-      await sendMessage(env, chatId, answer, { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, answer, { reply_markup: mainKeyboardFor(user.gender) });
     } catch (error) {
       console.error("AI request failed", error instanceof Error ? error.name : "UnknownError");
-      await sendMessage(env, chatId, "AI အဖြေကို ယခုမရနိုင်သေးပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "AI အဖြေကို ယခုမရနိုင်သေးပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboardFor(user.gender) });
     }
     return;
   }
-  await sendMessage(env, chatId, "နားလည်မှု မရှင်းလင်းသေးပါ။ အောက်က menu ကို အသုံးပြုပါ၊ သို့မဟုတ် “👤 ပရိုဖိုင်”, “🩸 ရာသီမှတ်တမ်း”, “📅 ခန့်မှန်းချက်” ကို ရွေးပါ။", { reply_markup: mainKeyboard });
+  await sendMessage(env, chatId, "နားလည်မှု မရှင်းလင်းသေးပါ။ အောက်က menu ကို အသုံးပြုပါ၊ သို့မဟုတ် “👤 ပရိုဖိုင်”, “🩸 ရာသီမှတ်တမ်း”, “📅 ခန့်မှန်းချက်” ကို ရွေးပါ။", { reply_markup: mainKeyboardFor(user.gender) });
 }
 
 async function handleCallback(env: Env, callback: TelegramCallback) {
@@ -388,20 +406,20 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
   if (requestReminder) {
     const link = await env.DB.prepare("SELECT p.id, p.partner_reminders_allowed, partner.telegram_user_id AS partner_telegram_user_id FROM partner_links p JOIN users partner ON partner.id = p.partner_user_id WHERE p.id = ? AND p.owner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1").bind(requestReminder[1], user.id).first<{id:string;partner_reminders_allowed:number;partner_telegram_user_id:string|null}>();
     if (!link || !link.partner_telegram_user_id) {
-      await sendMessage(env, chatId, "Partner link သို့မဟုတ် Telegram chat မရနိုင်ပါ။ ပါတနာက @OurHerdaysbot ကို အရင်ဖွင့်ပြီး /start ပို့ထားရပါမယ်။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "Partner link သို့မဟုတ် Telegram chat မရနိုင်ပါ။ ပါတနာက @OurHerdaysbot ကို အရင်ဖွင့်ပြီး /start ပို့ထားရပါမယ်။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     if (link.partner_reminders_allowed === 1) {
-      await sendMessage(env, chatId, "ဒီပါတနာက သတိပေးချက်ကို ခွင့်ပြုပြီးသားပါ။ ပိတ်ရန် /partner_reminders_off ကို ပို့ပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ဒီပါတနာက သတိပေးချက်ကို ခွင့်ပြုပြီးသားပါ။ ပိတ်ရန် /partner_reminders_off ကို ပို့ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     await env.DB.prepare("UPDATE partner_links SET remind_upcoming = 1, remind_started = 1, reminder_consent_requested_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND owner_user_id = ? AND status = 'accepted' AND share_period_data = 1").bind(link.id, user.id).run();
     try {
       await sendMessage(env, Number(link.partner_telegram_user_id), "💛 သင့်ပါတနာက Her days မှာ ရာသီလာခါနီး ခန့်မှန်းသတိပေးချက်နဲ့ ရာသီစတင်ကြောင်း အသိပေးချက်တွေကို သင့်ဆီပို့ဖို့ ခွင့်ပြုချက်တောင်းထားပါတယ်။ ခွင့်ပြုမှသာ ဒီသတိပေးချက်တွေ ပို့ပါမယ်။",
         { reply_markup: { inline_keyboard: [[{text:"✅ သဘောတူမယ်",callback_data:"partner:consent:"+link.id}],[{text:"မသဘောတူပါ",callback_data:"partner:decline:"+link.id}]] } });
-      await sendMessage(env, chatId, "ပါတနာထံ ခွင့်ပြုချက်တောင်းစာ ပို့ပြီးပါပြီ။ ပါတနာက သဘောတူမှသာ သတိပေးချက် စတင်ပို့ပါမယ်။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ပါတနာထံ ခွင့်ပြုချက်တောင်းစာ ပို့ပြီးပါပြီ။ ပါတနာက သဘောတူမှသာ သတိပေးချက် စတင်ပို့ပါမယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     } catch {
-      await sendMessage(env, chatId, "ပါတနာထံ Telegram စာမပို့နိုင်ပါ။ ပါတနာက @OurHerdaysbot ကို ဖွင့်ပြီး /start ပို့ထားကြောင်း စစ်ပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ပါတနာထံ Telegram စာမပို့နိုင်ပါ။ ပါတနာက @OurHerdaysbot ကို ဖွင့်ပြီး /start ပို့ထားကြောင်း စစ်ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
     }
     return;
   }
@@ -410,43 +428,48 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
   if (consentReminder) {
     const link = await env.DB.prepare("SELECT p.id, p.owner_user_id, owner.telegram_user_id AS owner_telegram_user_id FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id WHERE p.id = ? AND p.partner_user_id = ? AND p.status = 'accepted' AND p.share_period_data = 1 AND p.reminder_consent_requested_at IS NOT NULL").bind(consentReminder[2], user.id).first<{id:string;owner_user_id:string;owner_telegram_user_id:string|null}>();
     if (!link) {
-      await sendMessage(env, chatId, "ဒီသတိပေးချက်တောင်းဆိုမှု မရှိတော့ပါ၊ သို့မဟုတ် period data sharing ခွင့်ပြုချက် မရှိပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ဒီသတိပေးချက်တောင်းဆိုမှု မရှိတော့ပါ၊ သို့မဟုတ် period data sharing ခွင့်ပြုချက် မရှိပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       return;
     }
     if (consentReminder[1] === "consent") {
       await env.DB.prepare("UPDATE partner_links SET partner_reminders_allowed = 1, partner_reminders_consented_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), reminder_consent_requested_at = NULL WHERE id = ? AND partner_user_id = ?").bind(link.id, user.id).run();
-      await sendMessage(env, chatId, "သဘောတူညီချက်ကို သိမ်းပြီးပါပြီ။ ရာသီလာခါနီးနဲ့ ရာသီစတင်ချိန် သတိပေးချက်တွေကို ပို့ပါမယ်။ ပိတ်ရန် /partner_reminders_off ကို ပို့နိုင်ပါတယ်။", { reply_markup: mainKeyboard });
-      if (link.owner_telegram_user_id) await sendMessage(env, Number(link.owner_telegram_user_id), "ပါတနာက သတိပေးချက်ပို့ရန် ခွင့်ပြုပြီးပါပြီ။", { reply_markup: mainKeyboard }).catch(() => undefined);
+      await sendMessage(env, chatId, "သဘောတူညီချက်ကို သိမ်းပြီးပါပြီ။ ရာသီလာခါနီးနဲ့ ရာသီစတင်ချိန် သတိပေးချက်တွေကို ပို့ပါမယ်။ ပိတ်ရန် /partner_reminders_off ကို ပို့နိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
+      if (link.owner_telegram_user_id) await sendMessage(env, Number(link.owner_telegram_user_id), "ပါတနာက သတိပေးချက်ပို့ရန် ခွင့်ပြုပြီးပါပြီ။", { reply_markup: mainKeyboardFor(user.gender) }).catch(() => undefined);
     } else {
       await env.DB.prepare("UPDATE partner_links SET partner_reminders_allowed = 0, remind_upcoming = 0, remind_started = 0, reminder_consent_requested_at = NULL WHERE id = ? AND partner_user_id = ?").bind(link.id, user.id).run();
-      await sendMessage(env, chatId, "သတိပေးချက်ကို မဖွင့်ထားပါ။ သင့်ပါတနာထံ သတိပေးချက် မပို့ပါ။", { reply_markup: mainKeyboard });
-      if (link.owner_telegram_user_id) await sendMessage(env, Number(link.owner_telegram_user_id), "ပါတနာက သတိပေးချက်ကို ခွင့်မပြုထားပါ။ သတိပေးချက် မပို့ပါ။", { reply_markup: mainKeyboard }).catch(() => undefined);
+      await sendMessage(env, chatId, "သတိပေးချက်ကို မဖွင့်ထားပါ။ သင့်ပါတနာထံ သတိပေးချက် မပို့ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
+      if (link.owner_telegram_user_id) await sendMessage(env, Number(link.owner_telegram_user_id), "ပါတနာက သတိပေးချက်ကို ခွင့်မပြုထားပါ။ သတိပေးချက် မပို့ပါ။", { reply_markup: mainKeyboardFor(user.gender) }).catch(() => undefined);
     }
+    return;
+  }
+
+  if (user.gender === "male" && /^(period:|profile:(cycle|periodLength|lastPeriod))/.test(callback.data || "")) {
+    await sendMessage(env, chatId, "ဒီလုပ်ဆောင်ချက်က Female profile အတွက်ပါ။ Partner ဆိုင်ရာလုပ်ဆောင်ချက်များကို Mini App မှာ အသုံးပြုနိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
 
   switch (callback.data) {
     case "ai:decline":
-      await sendMessage(env, chatId, "AI ကို မဖွင့်ထားပါ။ ရာသီမှတ်တမ်းကို AI ဆီ မပို့ပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "AI ကို မဖွင့်ထားပါ။ ရာသီမှတ်တမ်းကို AI ဆီ မပို့ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       break;
     case "ai:consent_chat":
     case "ai:consent_history": {
       const shareHistory = callback.data === "ai:consent_history" ? 1 : 0;
       await env.DB.prepare("INSERT INTO ai_consents (user_id, ai_enabled, share_period_history, consented_at, revoked_at) VALUES (?, 1, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'), NULL) ON CONFLICT(user_id) DO UPDATE SET ai_enabled = 1, share_period_history = excluded.share_period_history, consented_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), revoked_at = NULL").bind(user.id, shareHistory).run();
-      await sendMessage(env, chatId, shareHistory ? "AI Chat ဖွင့်ပြီးပါပြီ။ သင်မေးတဲ့အခါ နောက်ဆုံးရာသီစတင်ရက် ၃ ခုအထိကို Groq ဆီပို့မယ်။ ပိတ်ရန် /ai_off ကို ပို့ပါ။" : "AI Chat ဖွင့်ပြီးပါပြီ။ သင်ပို့တဲ့မေးခွန်းသာ Groq ဆီပို့မယ်၊ ရာသီမှတ်တမ်းကို မပို့ပါ။ ပိတ်ရန် /ai_off ကို ပို့ပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, shareHistory ? "AI Chat ဖွင့်ပြီးပါပြီ။ သင်မေးတဲ့အခါ နောက်ဆုံးရာသီစတင်ရက် ၃ ခုအထိကို Groq ဆီပို့မယ်။ ပိတ်ရန် /ai_off ကို ပို့ပါ။" : "AI Chat ဖွင့်ပြီးပါပြီ။ သင်ပို့တဲ့မေးခွန်းသာ Groq ဆီပို့မယ်၊ ရာသီမှတ်တမ်းကို မပို့ပါ။ ပိတ်ရန် /ai_off ကို ပို့ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
       break;
     }
     case "profile:cycle":
       await setState(env, user.id, "profile_cycle");
-      await sendMessage(env, chatId, "ပုံမှန် cycle length ဘယ်နှရက်လဲ? 15 မှ 60 ကြား ကိန်းပြည့်ထည့်ပါ။ ဥပမာ 28", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ပုံမှန် cycle length ဘယ်နှရက်လဲ? 15 မှ 60 ကြား ကိန်းပြည့်ထည့်ပါ။ ဥပမာ 28", { reply_markup: mainKeyboardFor(user.gender) });
       break;
     case "profile:periodLength":
       await setState(env, user.id, "profile_period_length");
-      await sendMessage(env, chatId, "ရာသီလာတတ်တဲ့ရက်အရေအတွက် ဘယ်နှရက်လဲ? 1 မှ 15 ကြား ထည့်ပါ။ ဥပမာ 5", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ရာသီလာတတ်တဲ့ရက်အရေအတွက် ဘယ်နှရက်လဲ? 1 မှ 15 ကြား ထည့်ပါ။ ဥပမာ 5", { reply_markup: mainKeyboardFor(user.gender) });
       break;
     case "profile:lastPeriod":
       await setState(env, user.id, "profile_lastPeriod");
-      await sendMessage(env, chatId, "နောက်ဆုံးရာသီစတင်ရက်ကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-01", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "နောက်ဆုံးရာသီစတင်ရက်ကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-01", { reply_markup: mainKeyboardFor(user.gender) });
       break;
     case "period:today": {
       const today = yangonToday();
@@ -455,35 +478,35 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
       if (inserted.meta.changes) await notifyPartnerPeriodStarted(env, user.id, today);
       await env.DB.prepare("UPDATE users SET last_period_start = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
         .bind(today, user.id).run();
-      await sendMessage(env, chatId, `ယနေ့ (${today}) ကို ရာသီစတင်ရက်အဖြစ် မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, `ယနေ့ (${today}) ကို ရာသီစတင်ရက်အဖြစ် မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboardFor(user.gender) });
       break;
     }
     case "period:add":
       await setState(env, user.id, "period_start");
-      await sendMessage(env, chatId, "ရာသီစတင်ရက်ကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-01", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ရာသီစတင်ရက်ကို YYYY-MM-DD ပုံစံနဲ့ ထည့်ပါ။ ဥပမာ 2026-10-01", { reply_markup: mainKeyboardFor(user.gender) });
       break;
     case "period:end": {
       const open = await env.DB.prepare("SELECT id, start_date FROM period_logs WHERE user_id = ? AND end_date IS NULL ORDER BY start_date DESC LIMIT 1")
         .bind(user.id).first<{id:string;start_date:string}>();
       if (!open) {
-        await sendMessage(env, chatId, "ပြီးဆုံးရက်ထည့်ရန် မပြီးသေးတဲ့ ရာသီမှတ်တမ်း မရှိပါ။", { reply_markup: mainKeyboard });
+        await sendMessage(env, chatId, "ပြီးဆုံးရက်ထည့်ရန် မပြီးသေးတဲ့ ရာသီမှတ်တမ်း မရှိပါ။", { reply_markup: mainKeyboardFor(user.gender) });
         break;
       }
       const today = yangonToday();
       if (!isValidPeriodEndDate(open.start_date, today, today)) {
-        await sendMessage(env, chatId, "စတင်ရက်နဲ့ ပြီးဆုံးရက်ကို စစ်ဆေးမရပါ။ ရက်စွဲအချက်အလက်ကို ပြန်စစ်ပါ။", { reply_markup: mainKeyboard });
+        await sendMessage(env, chatId, "စတင်ရက်နဲ့ ပြီးဆုံးရက်ကို စစ်ဆေးမရပါ။ ရက်စွဲအချက်အလက်ကို ပြန်စစ်ပါ။", { reply_markup: mainKeyboardFor(user.gender) });
         break;
       }
       await env.DB.prepare("UPDATE period_logs SET end_date = ? WHERE id = ? AND user_id = ?")
         .bind(today, open.id, user.id).run();
-      await sendMessage(env, chatId, `ရာသီပြီးဆုံးရက် ${today} ကို မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, `ရာသီပြီးဆုံးရက် ${today} ကို မှတ်တမ်းတင်ပြီးပါပြီ။`, { reply_markup: mainKeyboardFor(user.gender) });
       break;
     }
     case "period:list":
-      await sendMessage(env, chatId, await periodHistory(env, user.id), { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, await periodHistory(env, user.id), { reply_markup: mainKeyboardFor(user.gender) });
       break;
     default:
-      await sendMessage(env, chatId, "ဒီရွေးချယ်မှုကို မသိပါ။ Menu မှ ပြန်ရွေးပါ။", { reply_markup: mainKeyboard });
+      await sendMessage(env, chatId, "ဒီရွေးချယ်မှုကို မသိပါ။ Menu မှ ပြန်ရွေးပါ။", { reply_markup: mainKeyboardFor(user.gender) });
   }
 }
 

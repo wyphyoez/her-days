@@ -40,7 +40,7 @@
           <div class="hero-flower" aria-hidden="true">✿</div>
         </div>
 
-        <section class="cycle-card" aria-labelledby="cycle-heading">
+        <section id="cycle-dashboard" class="cycle-card" aria-labelledby="cycle-heading">
           <div class="cycle-card-top">
             <div>
               <p class="card-overline">YOUR CYCLE</p>
@@ -56,7 +56,7 @@
           <button id="edit-profile-button" class="button button-light" type="button">ပရိုဖိုင် ပြင်ရန်</button>
         </section>
 
-        <section class="section-block">
+        <section id="predictions-section" class="section-block">
           <div class="section-heading">
             <div><p class="eyebrow">YOUR ESTIMATE</p><h2>နောက်လာမယ့်ရက်များ</h2></div>
             <span class="heading-icon" aria-hidden="true">⌁</span>
@@ -67,7 +67,7 @@
           <p class="disclaimer">ခန့်မှန်းချက်သာဖြစ်ပြီး ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။</p>
         </section>
 
-        <section class="section-block">
+        <section id="periods-section" class="section-block">
           <div class="section-heading">
             <div><p class="eyebrow">YOUR NOTES</p><h2>ရာသီမှတ်တမ်း</h2></div>
             <button id="add-period-button" class="button button-small button-primary" type="button">＋ အသစ်ထည့်ရန်</button>
@@ -117,10 +117,13 @@
       <div class="sheet-handle"></div>
       <div class="modal-title-row"><div><p class="eyebrow">YOUR PROFILE</p><h2 id="profile-modal-title">ပရိုဖိုင် ပြင်ရန်</h2></div><button class="icon-button" type="button" data-close="profile-modal" aria-label="ပိတ်ရန်">×</button></div>
       <label>ခေါ်စေချင်တဲ့အမည်<input id="display-name-input" name="displayName" maxlength="80" autocomplete="name" placeholder="အမည်ထည့်ပါ"></label>
+      <fieldset class="gender-choice"><legend>သင်ဘယ်လိုအသုံးပြုမလဲ?</legend><label class="gender-option"><input type="radio" name="gender" value="female" required><span><strong>Female</strong><small>ရာသီစက်ဝန်း၊ မှတ်တမ်းနှင့် ခန့်မှန်းချက်များ</small></span></label><label class="gender-option"><input type="radio" name="gender" value="male" required><span><strong>Male</strong><small>ပါတနာချိတ်ဆက်ခြင်းနှင့် ပံ့ပိုးကူညီမှု</small></span></label><p class="field-hint">ရွေးချယ်မှုအပေါ်မူတည်ပြီး Mini App အတွင်းပြသမည့် လုပ်ဆောင်ချက်များကို ပြောင်းလဲပေးပါမယ်။</p></fieldset>
+      <div id="female-profile-fields">
       <label>ပုံမှန်စက်ဝန်း (ရက်)<input id="cycle-length-input" name="cycleLengthDays" type="number" min="15" max="60" step="1" required></label>
       <label>ရာသီကြာချိန် (ရက်)<input id="period-length-input" name="periodLengthDays" type="number" min="1" max="15" step="1" required></label>
       <label>နောက်ဆုံးရာသီစတင်ရက်<input id="last-period-input" name="lastPeriodStart" type="date"></label>
       <p class="field-hint">စတင်ရက်ကို မသိသေးရင် အလွတ်ထားနိုင်ပါတယ်။</p>
+      </div>
       <p id="profile-form-error" class="form-error hidden" role="alert"></p>
       <button class="button button-primary button-full" type="submit">သိမ်းမယ်</button>
     </form>

@@ -5,7 +5,7 @@ workers_dev = true
 
 [vars]
 APP_NAME = "Her days"
-GROQ_MODEL = "llama-3.1-8b-instant"
+GROQ_MODEL = "openai/gpt-oss-20b"
 CORS_ORIGIN = "https://her-days-mini-app.pages.dev"
 AI_ENABLED = "false"
 

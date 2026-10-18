@@ -704,6 +704,66 @@ app.delete("/api/periods/:id", async (c) => {
 
 
 /** Export the authenticated user's own records only. */
+
+app.get("/api/partners", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  try {
+    const rows = await c.env.DB.prepare("SELECT p.id, p.owner_user_id, p.partner_user_id, p.status, p.share_period_data, p.created_at, p.accepted_at, CASE WHEN p.owner_user_id = ? THEN owner.display_name ELSE partner.display_name END AS partner_name, CASE WHEN p.owner_user_id = ? THEN 'outgoing' ELSE 'incoming' END AS direction FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? OR p.partner_user_id = ? ORDER BY p.created_at DESC LIMIT 50").bind(userId, userId, userId, userId).all();
+    return c.json({ partners: rows.results || [] });
+  } catch (error) { console.error("Partner list failed", error instanceof Error ? error.name : "UnknownError"); return jsonError(c, 500, "Could not load partners"); }
+});
+app.post("/api/partners/invite", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  try {
+    const random = new Uint32Array(2); crypto.getRandomValues(random);
+    const code = String((random[0] * 0x100000000 + random[1]) % 100000000).padStart(8, "0");
+    const codeHash = await sha256Hex(code);
+    await c.env.DB.prepare("DELETE FROM partner_invites WHERE owner_user_id = ? AND used_at IS NULL").bind(userId).run();
+    await c.env.DB.prepare("INSERT INTO partner_invites (id, owner_user_id, code_hash, expires_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now','+24 hours'))").bind(crypto.randomUUID(), userId, codeHash).run();
+    return c.json({ code, expiresInHours: 24 }, 201);
+  } catch (error) { console.error("Partner invite creation failed", error instanceof Error ? error.name : "UnknownError"); return jsonError(c, 500, "Could not create partner invite"); }
+});
+app.post("/api/partners/accept", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  let body: unknown; try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body) || typeof body.code !== "string" || !/^\d{8}$/.test(body.code)) return jsonError(c, 400, "Enter the 8-digit partner invite code");
+  try {
+    const invite = await c.env.DB.prepare("SELECT id, owner_user_id FROM partner_invites WHERE code_hash = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(await sha256Hex(body.code)).first<{id:string;owner_user_id:string}>();
+    if (!invite) return jsonError(c, 404, "Invite code is invalid, expired, or already used");
+    if (invite.owner_user_id === userId) return jsonError(c, 400, "You cannot use your own invite code");
+    const existing = await c.env.DB.prepare("SELECT id FROM partner_links WHERE owner_user_id = ? AND partner_user_id = ? AND status = 'accepted'").bind(invite.owner_user_id, userId).first();
+    if (existing) return jsonError(c, 409, "You are already connected to this partner");
+    const consumed = await c.env.DB.prepare("UPDATE partner_invites SET used_by_user_id = ?, used_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(userId, invite.id).run();
+    if (!consumed.meta.changes) return jsonError(c, 409, "Invite code has already been used");
+    await c.env.DB.prepare("INSERT INTO partner_links (id, owner_user_id, partner_user_id, status, share_period_data, accepted_at) VALUES (?, ?, ?, 'accepted', 0, strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(owner_user_id,partner_user_id) DO UPDATE SET status = 'accepted', share_period_data = 0, accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(), invite.owner_user_id, userId).run();
+    return c.json({ ok: true, message: "Partner connected. Period data remains private until the owner enables sharing." }, 201);
+  } catch (error) { console.error("Partner invite acceptance failed", error instanceof Error ? error.name : "UnknownError"); return jsonError(c, 500, "Could not accept partner invite"); }
+});
+app.patch("/api/partners/:id", async (c) => {
+  const userId = await apiUserId(c); if (!userId) return jsonError(c, 401, "Unauthorized");
+  let body: unknown; try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body) || typeof body.sharePeriodData !== "boolean") return jsonError(c, 400, "sharePeriodData must be true or false");
+  const result = await c.env.DB.prepare("UPDATE partner_links SET share_period_data = ? WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(body.sharePeriodData ? 1 : 0, c.req.param("id"), userId).run();
+  if (!result.meta.changes) return jsonError(c, 404, "Accepted partner link not found");
+  return c.json({ ok: true, sharePeriodData: body.sharePeriodData });
+});
+app.get("/api/partners/:id/periods", async (c) => {
+  const userId = await apiUserId(c); if (!userId) return jsonError(c, 401, "Unauthorized");
+  const link = await c.env.DB.prepare("SELECT owner_user_id FROM partner_links WHERE id = ? AND partner_user_id = ? AND status = 'accepted' AND share_period_data = 1").bind(c.req.param("id"), userId).first<{owner_user_id:string}>();
+  if (!link) return jsonError(c, 403, "Partner has not shared period data");
+  const rows = await c.env.DB.prepare("SELECT start_date, end_date, flow, symptoms_json, notes FROM period_logs WHERE user_id = ? ORDER BY start_date DESC LIMIT 100").bind(link.owner_user_id).all();
+  return c.json({ periods: rows.results || [] });
+});
+app.delete("/api/partners/:id", async (c) => {
+  const userId = await apiUserId(c); if (!userId) return jsonError(c, 401, "Unauthorized");
+  const result = await c.env.DB.prepare("DELETE FROM partner_links WHERE id = ? AND (owner_user_id = ? OR partner_user_id = ?)").bind(c.req.param("id"), userId, userId).run();
+  if (!result.meta.changes) return jsonError(c, 404, "Partner link not found");
+  return c.json({ ok: true });
+});
+
 app.get("/api/export", async (c) => {
   const userId = await apiUserId(c);
   if (!userId) return jsonError(c, 401, "Unauthorized");

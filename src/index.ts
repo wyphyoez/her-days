@@ -1017,9 +1017,8 @@ app.onError((error, c) => {
   return c.json({ error: "Internal server error" }, 500);
 });
 
-export default {
-  fetch: app.fetch,
+export default Object.assign(app, {
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(sendUpcomingPartnerReminders(env));
   }
-};
+});

@@ -253,6 +253,29 @@
       showToast(error.message || "မှတ်တမ်းဖျက်မရပါ။");
     }
   }
+  async function deleteAccount() {
+    const confirmed = window.confirm(
+      "သင့် Her days အကောင့်၊ ပရိုဖိုင်နှင့် ရာသီမှတ်တမ်းအားလုံးကို အပြီးဖျက်မှာ သေချာပါသလား? ဒီလုပ်ဆောင်ချက်ကို ပြန်ပြင်၍ မရပါ။"
+    );
+    if (!confirmed) return;
+    const button = $("delete-account-button");
+    button.disabled = true;
+    button.textContent = "ဖျက်နေသည်…";
+    try {
+      await api("/api/account", { method: "DELETE", body: { confirm: "DELETE MY DATA" } });
+      state.token = "";
+      state.profile = null;
+      state.periods = [];
+      state.predictions = null;
+      sessionStorage.removeItem(tokenKey);
+      showNotice();
+      showToast("သင့်အကောင့်နှင့် ဆက်စပ်ဒေတာများကို ဖျက်ပြီးပါပြီ။");
+    } catch (error) {
+      showToast(error.message || "အကောင့်ဖျက်မရပါ။ ပြန်ကြိုးစားပါ။");
+      button.disabled = false;
+      button.textContent = "အကောင့်နှင့် ဒေတာအားလုံး ဖျက်ရန်";
+    }
+  }
   async function exportData() {
     const button = $("export-button");
     button.disabled = true;
@@ -293,6 +316,7 @@
     $("profile-form").addEventListener("submit", submitProfile);
     $("period-form").addEventListener("submit", submitPeriod);
     $("export-button").addEventListener("click", exportData);
+    $("delete-account-button").addEventListener("click", deleteAccount);
     $("logout-button").addEventListener("click", async () => {
       const button = $("logout-button");
       button.disabled = true;

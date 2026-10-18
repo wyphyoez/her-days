@@ -3,7 +3,7 @@
   const API_BASE = "https://her-days-api.wyphyoez.workers.dev";
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   const $ = (id) => document.getElementById(id);
-  const state = { token: "", profile: null, periods: [], predictions: null, busy: false };
+  const state = { token: "", profile: null, periods: [], predictions: null, partners: [], busy: false };
   const tokenKey = "her-days-session-token";
   let toastTimer;
 
@@ -104,15 +104,18 @@
     return true;
   }
   async function loadData() {
-    const [profileResult, periodResult, predictionResult] = await Promise.allSettled([
+    const [profileResult, periodResult, predictionResult, partnerResult] = await Promise.allSettled([
       api("/api/profile"),
       api("/api/periods?limit=50"),
-      api("/api/predictions")
+      api("/api/predictions"),
+      api("/api/partners")
     ]);
     if (profileResult.status !== "fulfilled") throw profileResult.reason;
     state.profile = profileResult.value.profile;
     state.periods = periodResult.status === "fulfilled" ? (periodResult.value.periods || []) : [];
     state.predictions = predictionResult.status === "fulfilled" ? predictionResult.value : null;
+    state.partners = partnerResult.status === "fulfilled" ? (partnerResult.value.partners || []) : [];
+    renderPartners();
     renderProfile();
     renderPeriods();
     renderPredictions();
@@ -123,6 +126,84 @@
     setStatus("ချိတ်ဆက်ပြီး", "online");
     if (periodResult.status === "rejected") showToast("ရာသီမှတ်တမ်းကို ဖတ်မရပါ။ ပြန်စမ်းကြည့်ပါ။");
     if (predictionResult.status === "rejected") showToast("ခန့်မှန်းချက်ကို ယခု မရရှိနိုင်သေးပါ။");
+  }
+  async function loadPartners() {
+    const result = await api("/api/partners");
+    state.partners = result.partners || [];
+    renderPartners();
+  }
+  function renderPartners() {
+    const container = $("partner-list");
+    if (!state.partners.length) {
+      container.innerHTML = '<div class="empty-state"><span class="empty-icon">♡</span><p>ပါတနာ မချိတ်ဆက်ရသေးပါ။</p></div>';
+      return;
+    }
+    container.innerHTML = state.partners.map(partner => {
+      const name = escapeHtml(partner.partner_name || "Her days အသုံးပြုသူ");
+      const accepted = partner.status === "accepted";
+      const status = accepted ? "ချိတ်ဆက်ပြီး" : partner.status === "pending" ? "လက်ခံရန် စောင့်နေသည်" : "ပိတ်ထားသည်";
+      const share = partner.direction === "outgoing" && accepted
+        ? '<label class="partner-share"><input type="checkbox" data-share-partner="' + escapeHtml(partner.id) + '"' + (Number(partner.share_period_data) === 1 ? " checked" : "") + '> ကျွန်ုပ်၏ ရာသီမှတ်တမ်းကို မျှဝေမည်</label>'
+        : (partner.direction === "incoming" && Number(partner.share_period_data) === 1
+          ? '<button class="button button-outline button-full" type="button" data-view-shared="' + escapeHtml(partner.id) + '">မျှဝေထားသော မှတ်တမ်းကြည့်ရန်</button>'
+          : '<p class="field-hint">ရာသီမှတ်တမ်း မျှဝေခြင်းကို ပိုင်ရှင်က သီးခြားခွင့်ပြုမှသာ ကြည့်နိုင်ပါတယ်။</p>');
+      return '<article class="partner-card"><div class="partner-card-top"><div><strong>' + name + '</strong><p class="muted">' + status + '</p></div><button class="mini-button" type="button" data-remove-partner="' + escapeHtml(partner.id) + '" aria-label="ပါတနာဖြုတ်ရန်">×</button></div>' + share + '</article>';
+    }).join("");
+  }
+  async function createPartnerInvite() {
+    const button = $("create-partner-invite");
+    button.disabled = true;
+    try {
+      const result = await api("/api/partners/invite", { method: "POST" });
+      $("partner-invite-result").innerHTML = '<p>ဒီကုဒ်ကို ပါတနာထံ ပေးပို့ပါ။ ၂၄ နာရီအတွင်း တစ်ကြိမ်သာ အသုံးပြုနိုင်ပါတယ်။</p><div class="partner-code-display"><strong>' + escapeHtml(result.code) + '</strong><button class="button button-outline" id="copy-partner-code" type="button">Copy</button></div>';
+      $("partner-invite-result").classList.remove("hidden");
+      $("copy-partner-code").addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(result.code); showToast("ဖိတ်ခေါ်ကုဒ် ကူးပြီးပါပြီ။"); }
+        catch (_) { showToast("ကုဒ်ကို ဖိပြီး ကိုယ်တိုင်ကူးယူပါ။"); }
+      });
+    } catch (error) { showToast(error.message || "ဖိတ်ခေါ်ကုဒ် ဖန်တီးမရပါ။"); }
+    finally { button.disabled = false; }
+  }
+  async function acceptPartnerInvite(event) {
+    event.preventDefault();
+    $("partner-form-error").textContent = "";
+    const form = $("partner-accept-form");
+    const code = $("partner-code-input").value.trim();
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      await api("/api/partners/accept", { method: "POST", body: { code } });
+      $("partner-code-input").value = "";
+      await loadPartners();
+      showToast("ပါတနာ ချိတ်ဆက်ပြီးပါပြီ။");
+    } catch (error) { $("partner-form-error").textContent = error.message || "ကုဒ်ကို လက်ခံမရပါ။"; }
+    finally { submit.disabled = false; }
+  }
+  async function togglePartnerSharing(id, enabled) {
+    try {
+      await api("/api/partners/" + encodeURIComponent(id), { method: "PATCH", body: { sharePeriodData: enabled } });
+      await loadPartners();
+      showToast(enabled ? "ရာသီမှတ်တမ်း မျှဝေမှု ဖွင့်ပြီးပါပြီ။" : "ရာသီမှတ်တမ်း မျှဝေမှု ပိတ်ပြီးပါပြီ။");
+    } catch (error) { showToast(error.message || "ပြောင်းလဲမရပါ။"); await loadPartners(); }
+  }
+  async function removePartner(id) {
+    if (!window.confirm("ဒီပါတနာချိတ်ဆက်မှုကို ဖြုတ်မှာ သေချာပါသလား?")) return;
+    try {
+      await api("/api/partners/" + encodeURIComponent(id), { method: "DELETE" });
+      $("shared-periods").classList.add("hidden");
+      await loadPartners();
+      showToast("ပါတနာချိတ်ဆက်မှု ဖြုတ်ပြီးပါပြီ။");
+    } catch (error) { showToast(error.message || "ပါတနာကို ဖြုတ်မရပါ။"); }
+  }
+  async function viewSharedPeriods(id) {
+    const target = $("shared-periods");
+    target.classList.remove("hidden");
+    target.innerHTML = '<p class="muted">မှတ်တမ်းကို ဖတ်နေသည်…</p>';
+    try {
+      const result = await api("/api/partners/" + encodeURIComponent(id) + "/periods");
+      if (!result.periods.length) target.innerHTML = '<h3>မျှဝေထားသော ရာသီမှတ်တမ်း</h3><p class="muted">မျှဝေထားသော မှတ်တမ်း မရှိသေးပါ။</p>';
+      else target.innerHTML = '<h3>မျှဝေထားသော ရာသီမှတ်တမ်း</h3>' + result.periods.map(p => '<article class="partner-card"><strong>' + escapeHtml(formatDate(p.start_date)) + '</strong><p class="muted">' + escapeHtml(p.end_date ? "ပြီးဆုံး " + formatDate(p.end_date) : "ပြီးဆုံးရက် မထည့်ရသေး") + (p.flow ? " · " + ({light:"နည်း",medium:"ပုံမှန်",heavy:"များ"}[p.flow] || "") : "") + '</p></article>').join("");
+    } catch (error) { target.innerHTML = '<p class="form-error">' + escapeHtml(error.message || "မှတ်တမ်းဖတ်မရပါ။") + '</p>'; }
   }
   function renderProfile() {
     const p = state.profile || {};
@@ -317,6 +398,10 @@
     $("period-form").addEventListener("submit", submitPeriod);
     $("export-button").addEventListener("click", exportData);
     $("delete-account-button").addEventListener("click", deleteAccount);
+    $("create-partner-invite").addEventListener("click", createPartnerInvite);
+    $("partner-accept-form").addEventListener("submit", acceptPartnerInvite);
+    $("partner-list").addEventListener("change", event => { const input = event.target.closest("[data-share-partner]"); if (input) togglePartnerSharing(input.dataset.sharePartner, input.checked); });
+    $("partner-list").addEventListener("click", event => { const remove = event.target.closest("[data-remove-partner]"); const view = event.target.closest("[data-view-shared]"); if (remove) removePartner(remove.dataset.removePartner); if (view) viewSharedPeriods(view.dataset.viewShared); });
     $("logout-button").addEventListener("click", async () => {
       const button = $("logout-button");
       button.disabled = true;

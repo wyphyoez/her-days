@@ -60,7 +60,7 @@ function mainKeyboardFor(gender?: string | null) {
         [{ text: "👤 ပရိုဖိုင်", style: "primary" }, { text: "🩸 ရာသီမှတ်တမ်း", style: "success" }],
         [{ text: "📅 ခန့်မှန်းချက်", style: "success" }, { text: "💬 အကူအညီ", style: "primary" }],
         [{ text: "💞 ပါတနာ", style: "success" }, { text: "🤖 AI Agent", style: "primary" }],
-        [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
+        [{ text: "🔒 Privacy", style: "primary" }, { text: "❌ ပယ်ဖျက်မယ်", style: "danger" }]
       ];
   return { keyboard, resize_keyboard: true, is_persistent: true };
 }

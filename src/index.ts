@@ -709,7 +709,7 @@ app.get("/api/partners", async (c) => {
   const userId = await apiUserId(c);
   if (!userId) return jsonError(c, 401, "Unauthorized");
   try {
-    const rows = await c.env.DB.prepare("SELECT p.id, p.owner_user_id, p.partner_user_id, p.status, p.share_period_data, p.created_at, p.accepted_at, CASE WHEN p.owner_user_id = ? THEN owner.display_name ELSE partner.display_name END AS partner_name, CASE WHEN p.owner_user_id = ? THEN 'outgoing' ELSE 'incoming' END AS direction FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? OR p.partner_user_id = ? ORDER BY p.created_at DESC LIMIT 50").bind(userId, userId, userId, userId).all();
+    const rows = await c.env.DB.prepare("SELECT p.id, p.owner_user_id, p.partner_user_id, p.status, p.share_period_data, p.created_at, p.accepted_at, CASE WHEN p.owner_user_id = ? THEN partner.display_name ELSE owner.display_name END AS partner_name, CASE WHEN p.owner_user_id = ? THEN 'outgoing' ELSE 'incoming' END AS direction FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? OR p.partner_user_id = ? ORDER BY p.created_at DESC LIMIT 50").bind(userId, userId, userId, userId).all();
     return c.json({ partners: rows.results || [] });
   } catch (error) { console.error("Partner list failed", error instanceof Error ? error.name : "UnknownError"); return jsonError(c, 500, "Could not load partners"); }
 });

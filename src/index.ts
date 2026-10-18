@@ -51,32 +51,32 @@ app.get("/health", (c) => c.json({ ok: true, service: "her-days-api" }));
 function mainKeyboardFor(gender?: string | null) {
   const keyboard = gender === "male"
     ? [
-        [{ text: "👤 ပရိုဖိုင်" }, { text: "💞 ပါတနာ" }],
-        [{ text: "💬 အကူအညီ" }, { text: "🤖 AI Agent" }],
-        [{ text: "🔔 Partner Reminder" }],
-        [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
+        [{ text: "👤 ပရိုဖိုင်", style: "primary" }, { text: "💞 ပါတနာ", style: "success" }],
+        [{ text: "💬 အကူအညီ", style: "primary" }, { text: "🤖 AI Agent", style: "primary" }],
+        [{ text: "🔔 Partner Reminder", style: "success" }],
+        [{ text: "🔒 Privacy", style: "primary" }, { text: "❌ ပယ်ဖျက်မယ်", style: "danger" }]
       ]
     : [
-        [{ text: "👤 ပရိုဖိုင်" }, { text: "🩸 ရာသီမှတ်တမ်း" }],
-        [{ text: "📅 ခန့်မှန်းချက်" }, { text: "💬 အကူအညီ" }],
-        [{ text: "💞 ပါတနာ" }, { text: "🤖 AI Agent" }],
-        [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
+        [{ text: "👤 ပရိုဖိုင်", style: "primary" }, { text: "🩸 ရာသီမှတ်တမ်း", style: "success" }],
+        [{ text: "📅 ခန့်မှန်းချက်", style: "success" }, { text: "💬 အကူအညီ", style: "primary" }],
+        [{ text: "💞 ပါတနာ", style: "success" }, { text: "🤖 AI Agent", style: "primary" }],
+        [{ text: "🔒 Privacy", style: "primary" }, { text: "❌ ပယ်ဖျက်မယ်", style: "danger" }]
       ];
   return { keyboard, resize_keyboard: true, is_persistent: true };
 }
 const periodKeyboard = {
   inline_keyboard: [
-    [{ text: "🩸 ယနေ့ ရာသီစတင်", callback_data: "period:today" }],
-    [{ text: "📆 စတင်ရက် ထည့်မယ်", callback_data: "period:add" }],
-    [{ text: "✅ ရာသီပြီးဆုံး", callback_data: "period:end" }],
-    [{ text: "📚 မှတ်တမ်းကြည့်မယ်", callback_data: "period:list" }]
+    [{ text: "🩸 ယနေ့ ရာသီစတင်", callback_data: "period:today", style: "success" }],
+    [{ text: "📆 စတင်ရက် ထည့်မယ်", callback_data: "period:add", style: "primary" }],
+    [{ text: "✅ ရာသီပြီးဆုံး", callback_data: "period:end", style: "success" }],
+    [{ text: "📚 မှတ်တမ်းကြည့်မယ်", callback_data: "period:list", style: "primary" }]
   ]
 };
 const profileKeyboard = {
   inline_keyboard: [
-    [{ text: "🔄 Cycle length ပြင်မယ်", callback_data: "profile:cycle" }],
-    [{ text: "🩸 Period length ပြင်မယ်", callback_data: "profile:periodLength" }],
-    [{ text: "📅 နောက်ဆုံးရာသီရက် ထည့်မယ်", callback_data: "profile:lastPeriod" }]
+    [{ text: "🔄 Cycle length ပြင်မယ်", callback_data: "profile:cycle", style: "primary" }],
+    [{ text: "🩸 Period length ပြင်မယ်", callback_data: "profile:periodLength", style: "primary" }],
+    [{ text: "📅 နောက်ဆုံးရာသီရက် ထည့်မယ်", callback_data: "profile:lastPeriod", style: "success" }]
   ]
 };
 
@@ -299,7 +299,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     return;
   }
   if (value === "/ai" || value === "🤖 AI Agent") {
-    await sendMessage(env, chatId, "🤖 Her days AI Agent\\n\\nAI ကို အသုံးပြုရန် သဘောတူညီချက်လိုအပ်ပါတယ်။ သင်ပို့တဲ့မေးခွန်းကို Groq AI ဆီ ပို့မယ်။ ပုံမှန်ရွေးချယ်မှုမှာ ရာသီမှတ်တမ်းကို မပို့ပါ။ မှတ်တမ်းကို မျှဝေလိုပါက သီးခြားခွင့်ပြုနိုင်ပါတယ်။ AI သည် ဆရာဝန်အစားမဟုတ်ပါ။", { reply_markup: { inline_keyboard: [[{ text: "✅ AI Chat သာ ဖွင့်မယ်", callback_data: "ai:consent_chat" }], [{ text: "🩸 နောက်ဆုံးရာသီရက် ၃ ခုပါ မျှဝေမယ်", callback_data: "ai:consent_history" }], [{ text: "မဖွင့်တော့ပါ", callback_data: "ai:decline" }]] } });
+    await sendMessage(env, chatId, "🤖 Her days AI Agent\\n\\nAI ကို အသုံးပြုရန် သဘောတူညီချက်လိုအပ်ပါတယ်။ သင်ပို့တဲ့မေးခွန်းကို Groq AI ဆီ ပို့မယ်။ ပုံမှန်ရွေးချယ်မှုမှာ ရာသီမှတ်တမ်းကို မပို့ပါ။ မှတ်တမ်းကို မျှဝေလိုပါက သီးခြားခွင့်ပြုနိုင်ပါတယ်။ AI သည် ဆရာဝန်အစားမဟုတ်ပါ။", { reply_markup: { inline_keyboard: [[{ text: "✅ AI Chat သာ ဖွင့်မယ်", callback_data: "ai:consent_chat", style: "success" }], [{ text: "🩸 နောက်ဆုံးရာသီရက် ၃ ခုပါ မျှဝေမယ်", callback_data: "ai:consent_history", style: "primary" }], [{ text: "မဖွင့်တော့ပါ", callback_data: "ai:decline", style: "danger" }]] } });
     return;
   }
   if (value === "/partner_reminders_off") {
@@ -416,7 +416,7 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
     await env.DB.prepare("UPDATE partner_links SET remind_upcoming = 1, remind_started = 1, reminder_consent_requested_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND owner_user_id = ? AND status = 'accepted' AND share_period_data = 1").bind(link.id, user.id).run();
     try {
       await sendMessage(env, Number(link.partner_telegram_user_id), "💛 သင့်ပါတနာက Her days မှာ ရာသီလာခါနီး ခန့်မှန်းသတိပေးချက်နဲ့ ရာသီစတင်ကြောင်း အသိပေးချက်တွေကို သင့်ဆီပို့ဖို့ ခွင့်ပြုချက်တောင်းထားပါတယ်။ ခွင့်ပြုမှသာ ဒီသတိပေးချက်တွေ ပို့ပါမယ်။",
-        { reply_markup: { inline_keyboard: [[{text:"✅ သဘောတူမယ်",callback_data:"partner:consent:"+link.id}],[{text:"မသဘောတူပါ",callback_data:"partner:decline:"+link.id}]] } });
+        { reply_markup: { inline_keyboard: [[{text:"✅ သဘောတူမယ်",callback_data:"partner:consent:"+link.id,style:"success"}],[{text:"မသဘောတူပါ",callback_data:"partner:decline:"+link.id,style:"danger"}]] } });
       await sendMessage(env, chatId, "ပါတနာထံ ခွင့်ပြုချက်တောင်းစာ ပို့ပြီးပါပြီ။ ပါတနာက သဘောတူမှသာ သတိပေးချက် စတင်ပို့ပါမယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     } catch {
       await sendMessage(env, chatId, "ပါတနာထံ Telegram စာမပို့နိုင်ပါ။ ပါတနာက @OurHerdaysbot ကို ဖွင့်ပြီး /start ပို့ထားကြောင်း စစ်ပါ။", { reply_markup: mainKeyboardFor(user.gender) });

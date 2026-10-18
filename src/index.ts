@@ -260,7 +260,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     return;
   }
   if (value === "🔒 Privacy" || value === "/privacy") {
-    await sendMessage(env, chatId, "သင့်ရာသီမှတ်တမ်းကို ပရိုဖိုင်ပိုင်ရှင်အတွက်သာ သိမ်းဆည်းထားပါတယ်။ ဒီ MVP မှာ AI ဝန်ဆောင်မှုထံ ဒေတာမပို့သေးပါ။ Production မစတင်မီ data export/delete flow နဲ့ privacy policy ကို ထပ်ဖြည့်ရပါမယ်။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "သင့်ရာသီမှတ်တမ်းကို မျှဝေခွင့်မပေးမချင်း AI ဆီ မပို့ပါ။ AI အသုံးပြုမှုကို /ai မှာ သဘောတူနိုင်ပြီး /ai_off နဲ့ အချိန်မရွေး ပိတ်နိုင်ပါတယ်။", { reply_markup: mainKeyboard });
     return;
   }
   if (value === "💬 အကူအညီ") {
@@ -280,6 +280,11 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     const keyConfigured = [env.GROQ_API_KEY_1, env.GROQ_API_KEY_2, env.GROQ_API_KEY_3, env.GROQ_API_KEY_4, env.GROQ_API_KEY_5].some(key => typeof key === "string" && key.length > 0);
     if (!keyConfigured) {
       await sendMessage(env, chatId, "AI ဝန်ဆောင်မှုကို မပြင်ဆင်ရသေးပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboard });
+      return;
+    }
+    const usage = await env.DB.prepare("INSERT INTO ai_usage (user_id, usage_date, request_count) VALUES (?, ?, 1) ON CONFLICT(user_id, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE request_count < 10").bind(user.id, yangonToday()).run();
+    if (!usage.meta.changes) {
+      await sendMessage(env, chatId, "ဒီနေ့ AI မေးခွန်း ၁၀ ကြိမ် အသုံးပြုပြီးပါပြီ။ မနက်ဖြန် ပြန်မေးနိုင်ပါတယ်။", { reply_markup: mainKeyboard });
       return;
     }
     let periodDates: string[] = [];

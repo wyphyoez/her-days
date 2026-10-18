@@ -77,6 +77,20 @@
           </div>
         </section>
 
+        <section class="section-block profile-panel" id="partners-panel">
+          <div class="section-heading"><div><p class="eyebrow">PARTNER SPACE</p><h2>ပါတနာ</h2></div></div>
+          <p class="field-hint">ပါတနာကို ချိတ်ဆက်ဖို့ ဖိတ်ခေါ်ကုဒ် ဖန်တီးပြီး သူ့ကိုပေးပါ။ ရာသီမှတ်တမ်းကို မျှဝေခြင်းက ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။</p>
+          <button id="create-partner-invite" class="button button-primary button-full" type="button">ပါတနာဖိတ်ခေါ်ကုဒ် ဖန်တီးရန်</button>
+          <div id="partner-invite-result" class="partner-invite-result hidden" aria-live="polite"></div>
+          <form id="partner-accept-form" class="partner-accept-form">
+            <label for="partner-code-input">ပါတနာထံမှ ရရှိထားသော ၈ လုံးကုဒ်</label>
+            <div class="partner-code-row"><input id="partner-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" placeholder="12345678" required><button class="button button-outline" type="submit">ချိတ်ဆက်မယ်</button></div>
+            <p id="partner-form-error" class="form-error" role="alert"></p>
+          </form>
+          <div id="partner-list" class="partner-list"><p class="muted">ပါတနာစာရင်းကို ဖတ်နေသည်…</p></div>
+          <div id="shared-periods" class="shared-periods hidden"></div>
+        </section>
+
         <section class="section-block profile-panel">
           <div class="section-heading"><div><p class="eyebrow">YOUR SPACE</p><h2>သင့်အချက်အလက်</h2></div></div>
           <div class="settings-row"><div><strong>အမည်</strong><p id="profile-name" class="muted">—</p></div><span>♡</span></div>

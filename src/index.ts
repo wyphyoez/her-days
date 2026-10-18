@@ -87,17 +87,26 @@ async function answerCallback(env: Env, callbackId: string, text?: string) {
   return telegram(env, "answerCallbackQuery", { callback_query_id: callbackId, text });
 }
 async function registerBotCommands(env: Env) {
-  return telegram(env, "setMyCommands", {
-    commands: [
-      { command: "start", description: "Bot ကို စတင်အသုံးပြုရန်" },
-      { command: "help", description: "အသုံးပြုနည်း ကြည့်ရန်" },
-      { command: "profile", description: "ပရိုဖိုင် ကြည့်ရန်" },
-      { command: "period", description: "ရာသီမှတ်တမ်း ဖွင့်ရန်" },
-      { command: "predictions", description: "ခန့်မှန်းချက် ကြည့်ရန်" },
-      { command: "privacy", description: "ကိုယ်ရေးအချက်အလက် မူဝါဒ" },
-      { command: "cancel", description: "လက်ရှိလုပ်ဆောင်ချက် ပယ်ဖျက်ရန်" }
-    ]
-  });
+  await Promise.all([
+    telegram(env, "setMyCommands", {
+      commands: [
+        { command: "start", description: "Bot ကို စတင်အသုံးပြုရန်" },
+        { command: "help", description: "အသုံးပြုနည်း ကြည့်ရန်" },
+        { command: "profile", description: "ပရိုဖိုင် ကြည့်ရန်" },
+        { command: "period", description: "ရာသီမှတ်တမ်း ဖွင့်ရန်" },
+        { command: "predictions", description: "ခန့်မှန်းချက် ကြည့်ရန်" },
+        { command: "privacy", description: "ကိုယ်ရေးအချက်အလက် မူဝါဒ" },
+        { command: "cancel", description: "လက်ရှိလုပ်ဆောင်ချက် ပယ်ဖျက်ရန်" }
+      ]
+    }),
+    telegram(env, "setChatMenuButton", {
+      menu_button: {
+        type: "web_app",
+        text: "Her days",
+        web_app: { url: "https://her-days-mini-app.pages.dev" }
+      }
+    })
+  ]);
 }
 function yangonToday(): string {
   return new Intl.DateTimeFormat("en-CA", {

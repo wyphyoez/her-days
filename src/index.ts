@@ -379,7 +379,7 @@ async function verifyTelegramInitData(initData: string, botToken: string): Promi
   const params = new URLSearchParams(initData);
   const entries: [string, string][] = [];
   params.forEach((value, key) => entries.push([key, value]));
-  if (params.getAll("hash").length !== 1 || entries.some(([key]) => key === "signature")) return null;
+  if (params.getAll("hash").length !== 1) return null;
   const suppliedHash = params.get("hash") || "";
   if (!/^[a-f0-9]{64}$/i.test(suppliedHash)) return null;
   const authDates = params.getAll("auth_date");

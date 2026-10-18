@@ -293,10 +293,22 @@
     $("profile-form").addEventListener("submit", submitProfile);
     $("period-form").addEventListener("submit", submitPeriod);
     $("export-button").addEventListener("click", exportData);
-    $("logout-button").addEventListener("click", () => {
-      state.token = "";
-      sessionStorage.removeItem(tokenKey);
-      showNotice();
+    $("logout-button").addEventListener("click", async () => {
+      const button = $("logout-button");
+      button.disabled = true;
+      try {
+        if (state.token) await api("/api/auth/revoke", { method: "POST" });
+      } catch (_) {
+        // Local sign-out must still work if the network is unavailable.
+      } finally {
+        state.token = "";
+        state.profile = null;
+        state.periods = [];
+        state.predictions = null;
+        sessionStorage.removeItem(tokenKey);
+        button.disabled = false;
+        showNotice();
+      }
     });
     document.querySelectorAll("[data-close]").forEach(el => el.addEventListener("click", () => closeModal(el.dataset.close)));
     document.querySelectorAll(".nav-item").forEach(el => el.addEventListener("click", () => navigate(el.dataset.target)));

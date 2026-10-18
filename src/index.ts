@@ -510,7 +510,7 @@ app.get("/api/profile", async (c) => {
   const userId = await apiUserId(c);
   if (!userId) return jsonError(c, 401, "Unauthorized");
   const user = await c.env.DB.prepare(
-    "SELECT id, display_name, timezone, mode, date_of_birth, cycle_length_days, period_length_days, last_period_start, created_at, updated_at FROM users WHERE id = ?"
+    "SELECT id, display_name, gender, timezone, mode, date_of_birth, cycle_length_days, period_length_days, last_period_start, created_at, updated_at FROM users WHERE id = ?"
   ).bind(userId).first();
   if (!user) return jsonError(c, 404, "Profile not found");
   return c.json({ profile: user });
@@ -522,7 +522,7 @@ app.patch("/api/profile", async (c) => {
   let body: unknown;
   try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
   if (!isPlainObject(body)) return jsonError(c, 400, "JSON object required");
-  const allowed = new Set(["displayName", "cycleLengthDays", "periodLengthDays", "lastPeriodStart"]);
+  const allowed = new Set(["displayName", "gender", "cycleLengthDays", "periodLengthDays", "lastPeriodStart"]);
   if (Object.keys(body).some(key => !allowed.has(key))) return jsonError(c, 400, "Unsupported profile field");
   const updates: string[] = [];
   const values: (string | number | null)[] = [];
@@ -530,6 +530,11 @@ app.patch("/api/profile", async (c) => {
     if (body.displayName !== null && !validDisplayName(body.displayName)) return jsonError(c, 400, "displayName must be null or 1–80 characters");
     updates.push("display_name = ?");
     values.push(body.displayName === null ? null : (body.displayName as string).trim());
+  }
+  if ("gender" in body) {
+    if (body.gender !== "female" && body.gender !== "male") return jsonError(c, 400, "gender must be female or male");
+    updates.push("gender = ?");
+    values.push(body.gender);
   }
   if ("cycleLengthDays" in body) {
     if (!Number.isInteger(body.cycleLengthDays) || Number(body.cycleLengthDays) < 15 || Number(body.cycleLengthDays) > 60) {

@@ -214,6 +214,11 @@
     $("cycle-length").textContent = (p.cycle_length_days || 28) + " ရက်";
     $("last-period").textContent = formatDate(p.last_period_start);
     $("cycle-hint").textContent = p.last_period_start ? "မှတ်တမ်းတွေကို ပုံမှန်ထည့်ပေးရင် ခန့်မှန်းချက် ပိုအထောက်အကူဖြစ်နိုင်ပါတယ်။" : "ခန့်မှန်းချက်ရဖို့ နောက်ဆုံးရာသီစတင်ရက်ကို ထည့်ပါ။";
+    document.body.dataset.gender = p.gender || "";
+    const male = p.gender === "male";
+    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).classList.toggle("hidden", male));
+    document.querySelectorAll('#bottom-nav [data-target="predictions"], #bottom-nav [data-target="periods"]').forEach(el => el.classList.toggle("hidden", male));
+    $("partners-panel").querySelector(".field-hint").textContent = male ? "ပါတနာရဲ့ ဖိတ်ခေါ်ကုဒ်ကို ထည့်ပြီး ချိတ်ဆက်နိုင်ပါတယ်။" : "ပါတနာကို ချိတ်ဆက်ဖို့ ဖိတ်ခေါ်ကုဒ် ဖန်တီးပြီး သူ့ကိုပေးပါ။ ရာသီမှတ်တမ်းမျှဝေမှုက ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။";
   }
   function renderPredictions() {
     const p = state.predictions;
@@ -256,6 +261,10 @@
     $("cycle-length-input").value = p.cycle_length_days || 28;
     $("period-length-input").value = p.period_length_days || 5;
     $("last-period-input").value = p.last_period_start || "";
+    const gender = p.gender || "";
+    document.querySelectorAll('input[name="gender"]').forEach(input => { input.checked = input.value === gender; input.required = !gender; });
+    $("female-profile-fields").classList.toggle("hidden", gender === "male");
+    document.querySelectorAll('input[name="gender"]').forEach(input => input.addEventListener("change", () => $("female-profile-fields").classList.toggle("hidden", input.value === "male" && input.checked)));
     $("last-period-input").max = dateToday();
     openModal("profile-modal");
   }
@@ -274,12 +283,15 @@
     clearError("profile-form-error");
     const form = $("profile-form");
     setBusy(form, true, "သိမ်းနေသည်…");
-    const body = {
-      displayName: $("display-name-input").value.trim() || null,
-      cycleLengthDays: Number($("cycle-length-input").value),
-      periodLengthDays: Number($("period-length-input").value)
-    };
-    const lastPeriodStart = $("last-period-input").value;
+    const selectedGender = form.querySelector('input[name="gender"]:checked');
+    const gender = selectedGender ? selectedGender.value : (state.profile && state.profile.gender);
+    if (!gender) { showError("profile-form-error", "Female သို့မဟုတ် Male ကို ရွေးချယ်ပါ။"); setBusy(form, false); return; }
+    const body = { displayName: $("display-name-input").value.trim() || null, gender };
+    if (gender === "female") {
+      body.cycleLengthDays = Number($("cycle-length-input").value);
+      body.periodLengthDays = Number($("period-length-input").value);
+    }
+    const lastPeriodStart = gender === "female" ? $("last-period-input").value : "";
     if (lastPeriodStart) body.lastPeriodStart = lastPeriodStart;
     try {
       await api("/api/profile", { method: "PATCH", body });

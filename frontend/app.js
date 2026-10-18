@@ -126,6 +126,7 @@
     setStatus("ချိတ်ဆက်ပြီး", "online");
     if (periodResult.status === "rejected") showToast("ရာသီမှတ်တမ်းကို ဖတ်မရပါ။ ပြန်စမ်းကြည့်ပါ။");
     if (predictionResult.status === "rejected") showToast("ခန့်မှန်းချက်ကို ယခု မရရှိနိုင်သေးပါ။");
+    if (!state.profile.gender) openProfileModal();
   }
   async function loadPartners() {
     const result = await api("/api/partners");
@@ -263,8 +264,13 @@
     $("last-period-input").value = p.last_period_start || "";
     const gender = p.gender || "";
     document.querySelectorAll('input[name="gender"]').forEach(input => { input.checked = input.value === gender; input.required = !gender; });
-    $("female-profile-fields").classList.toggle("hidden", gender === "male");
-    document.querySelectorAll('input[name="gender"]').forEach(input => input.addEventListener("change", () => $("female-profile-fields").classList.toggle("hidden", input.value === "male" && input.checked)));
+    const syncGenderFields = (selected) => {
+      const male = selected === "male";
+      $("female-profile-fields").classList.toggle("hidden", male);
+      ["cycle-length-input", "period-length-input"].forEach(id => { $(id).required = !male; });
+    };
+    syncGenderFields(gender);
+    document.querySelectorAll('input[name="gender"]').forEach(input => input.onchange = () => syncGenderFields(input.value));
     $("last-period-input").max = dateToday();
     openModal("profile-modal");
   }

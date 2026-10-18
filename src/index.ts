@@ -1,12 +1,14 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { addDays, calculateCyclePredictions, daysBetween, estimateCycleLength, isIsoDate, isValidPeriodDate, isValidPeriodEndDate } from "./domain/cycle";
+import { createGroqAnswer } from "./ai/groq";
 
 export interface Env {
   DB: D1Database;
   APP_NAME: string;
   CORS_ORIGIN: string;
   AI_ENABLED: string;
+  GROQ_MODEL: string;
   AUTH_BOOTSTRAP_SECRET?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
@@ -49,6 +51,7 @@ const mainKeyboard = {
   keyboard: [
     [{ text: "👤 ပရိုဖိုင်" }, { text: "🩸 ရာသီမှတ်တမ်း" }],
     [{ text: "📅 ခန့်မှန်းချက်" }, { text: "💬 အကူအညီ" }],
+    [{ text: "🤖 AI Agent" }],
     [{ text: "🔒 Privacy" }, { text: "❌ ပယ်ဖျက်မယ်" }]
   ],
   resize_keyboard: true,
@@ -96,6 +99,8 @@ async function registerBotCommands(env: Env) {
         { command: "period", description: "ရာသီမှတ်တမ်း ဖွင့်ရန်" },
         { command: "predictions", description: "ခန့်မှန်းချက် ကြည့်ရန်" },
         { command: "privacy", description: "ကိုယ်ရေးအချက်အလက် မူဝါဒ" },
+        { command: "ai", description: "AI အကူအညီ ဖွင့်ရန်" },
+        { command: "ai_off", description: "AI ကို ပိတ်ရန်" },
         { command: "cancel", description: "လက်ရှိလုပ်ဆောင်ချက် ပယ်ဖျက်ရန်" }
       ]
     }),
@@ -174,8 +179,8 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
   }
   const value = text.trim();
   const mainMenuActions = new Set([
-    "/start", "/help", "/profile", "/period", "/predictions", "/privacy", "/cancel",
-    "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy", "❌ ပယ်ဖျက်မယ်"
+    "/start", "/help", "/profile", "/period", "/predictions", "/privacy", "/cancel", "/ai", "/ai_off",
+    "👤 ပရိုဖိုင်", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်", "💬 အကူအညီ", "🔒 Privacy", "❌ ပယ်ဖျက်မယ်", "🤖 AI Agent"
   ]);
   // A main-menu action must cancel any pending text-input flow first.
   if (user.conversation_state && mainMenuActions.has(value)) {
@@ -218,6 +223,15 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     }
   }
 
+  if (value === "/ai" || value === "🤖 AI Agent") {
+    await sendMessage(env, chatId, "🤖 Her days AI Agent\\n\\nAI ကို အသုံးပြုရန် သဘောတူညီချက်လိုအပ်ပါတယ်။ သင်ပို့တဲ့မေးခွန်းကို Groq AI ဆီ ပို့မယ်။ ပုံမှန်ရွေးချယ်မှုမှာ ရာသီမှတ်တမ်းကို မပို့ပါ။ မှတ်တမ်းကို မျှဝေလိုပါက သီးခြားခွင့်ပြုနိုင်ပါတယ်။ AI သည် ဆရာဝန်အစားမဟုတ်ပါ။", { reply_markup: { inline_keyboard: [[{ text: "✅ AI Chat သာ ဖွင့်မယ်", callback_data: "ai:consent_chat" }], [{ text: "🩸 နောက်ဆုံးရာသီရက် ၃ ခုပါ မျှဝေမယ်", callback_data: "ai:consent_history" }], [{ text: "မဖွင့်တော့ပါ", callback_data: "ai:decline" }]] } });
+    return;
+  }
+  if (value === "/ai_off") {
+    await env.DB.prepare("UPDATE ai_consents SET ai_enabled = 0, share_period_history = 0, revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id = ?").bind(user.id).run();
+    await sendMessage(env, chatId, "AI ကို ပိတ်လိုက်ပါပြီ။ ရာသီမှတ်တမ်းကို AI ဆီ မပို့တော့ပါ။", { reply_markup: mainKeyboard });
+    return;
+  }
   if (value === "/cancel" || value === "❌ ပယ်ဖျက်မယ်") {
     await setState(env, user.id, null);
     await sendMessage(env, chatId, "လက်ရှိလုပ်ဆောင်ချက်ကို ပယ်ဖျက်လိုက်ပါပြီ။ Menu ကနေ ပြန်ရွေးနိုင်ပါတယ်။", { reply_markup: mainKeyboard });
@@ -229,7 +243,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
       catch (error) { console.error("Telegram command menu setup failed", error instanceof Error ? error.name : "UnknownError"); }
     }
     await sendMessage(env, chatId,
-      "မင်္ဂလာပါ။ Her days မှ ကြိုဆိုပါတယ်။\n\n👤 ပရိုဖိုင် — cycle နဲ့ ရာသီအချက်အလက် ပြင်ဆင်ရန်\n🩸 ရာသီမှတ်တမ်း — ရာသီစတင်/ပြီးဆုံးရက် မှတ်ရန်\n📅 ခန့်မှန်းချက် — နောက်ရာသီနဲ့ fertile window ကို ခန့်မှန်းရန်\n\nအခု MVP မှာ Profile, Period Tracking နဲ့ Predictions ကိုပဲ လုပ်ဆောင်နိုင်ပါတယ်။ AI အဖြေထုတ်ပေးမှုကို သီးခြား consent နဲ့ နောက်အဆင့်မှာ ချိတ်ဆက်ပါမယ်။",
+      "မင်္ဂလာပါ။ Her days မှ ကြိုဆိုပါတယ်။\n\n👤 ပရိုဖိုင် — cycle နဲ့ ရာသီအချက်အလက် ပြင်ဆင်ရန်\n🩸 ရာသီမှတ်တမ်း — ရာသီစတင်/ပြီးဆုံးရက် မှတ်ရန်\n📅 ခန့်မှန်းချက် — နောက်ရာသီနဲ့ fertile window ကို ခန့်မှန်းရန်\n\nProfile, Period Tracking, Predictions နဲ့ သီးခြားသဘောတူညီချက်ပေးပြီး အသုံးပြုနိုင်တဲ့ AI Agent ကို အသုံးပြုနိုင်ပါတယ်။",
       { reply_markup: mainKeyboard });
     return;
   }
@@ -246,11 +260,45 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     return;
   }
   if (value === "🔒 Privacy" || value === "/privacy") {
-    await sendMessage(env, chatId, "သင့်ရာသီမှတ်တမ်းကို ပရိုဖိုင်ပိုင်ရှင်အတွက်သာ သိမ်းဆည်းထားပါတယ်။ ဒီ MVP မှာ AI ဝန်ဆောင်မှုထံ ဒေတာမပို့သေးပါ။ Production မစတင်မီ data export/delete flow နဲ့ privacy policy ကို ထပ်ဖြည့်ရပါမယ်။", { reply_markup: mainKeyboard });
+    await sendMessage(env, chatId, "သင့်ရာသီမှတ်တမ်းကို မျှဝေခွင့်မပေးမချင်း AI ဆီ မပို့ပါ။ AI အသုံးပြုမှုကို /ai မှာ သဘောတူနိုင်ပြီး /ai_off နဲ့ အချိန်မရွေး ပိတ်နိုင်ပါတယ်။", { reply_markup: mainKeyboard });
     return;
   }
-  if (value === "💬 AI အကူအညီ") {
-    await sendMessage(env, chatId, "လက်ရှိ Core MVP မှာ AI response မချိတ်ဆက်ရသေးပါ။ ယခုအချိန်မှာ ပရိုဖိုင်၊ ရာသီမှတ်တမ်းနဲ့ ခန့်မှန်းချက်ကို အသုံးပြုနိုင်ပါတယ်။ AI ကို ချိတ်ဆက်မယ့်အခါ သီးခြား consent ကို အရင်တောင်းပါမယ်။", { reply_markup: mainKeyboard });
+  if (value === "💬 အကူအညီ") {
+    await sendMessage(env, chatId, "AI Agent ကို စတင်ရန် /ai ကို ပို့ပါ။ AI ကို ပိတ်ရန် /ai_off ကို ပို့နိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+    return;
+  }
+  const consent = await env.DB.prepare("SELECT ai_enabled, share_period_history FROM ai_consents WHERE user_id = ?").bind(user.id).first<{ ai_enabled: number; share_period_history: number }>();
+  if (consent?.ai_enabled === 1) {
+    if (env.AI_ENABLED !== "true") {
+      await sendMessage(env, chatId, "AI ကို server ဘက်မှာ ယာယီပိတ်ထားပါတယ်။ သင့်မေးခွန်းနဲ့ မှတ်တမ်းကို AI ဆီ မပို့ထားပါ။", { reply_markup: mainKeyboard });
+      return;
+    }
+    if (value.length > 500) {
+      await sendMessage(env, chatId, "မေးခွန်းကို စာလုံး ၅၀၀ အတွင်း တိုတိုရေးပေးပါ။", { reply_markup: mainKeyboard });
+      return;
+    }
+    const keyConfigured = [env.GROQ_API_KEY_1, env.GROQ_API_KEY_2, env.GROQ_API_KEY_3, env.GROQ_API_KEY_4, env.GROQ_API_KEY_5].some(key => typeof key === "string" && key.length > 0);
+    if (!keyConfigured) {
+      await sendMessage(env, chatId, "AI ဝန်ဆောင်မှုကို မပြင်ဆင်ရသေးပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboard });
+      return;
+    }
+    const usage = await env.DB.prepare("INSERT INTO ai_usage (user_id, usage_date, request_count) VALUES (?, ?, 1) ON CONFLICT(user_id, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE request_count < 10").bind(user.id, yangonToday()).run();
+    if (!usage.meta.changes) {
+      await sendMessage(env, chatId, "ဒီနေ့ AI မေးခွန်း ၁၀ ကြိမ် အသုံးပြုပြီးပါပြီ။ မနက်ဖြန် ပြန်မေးနိုင်ပါတယ်။", { reply_markup: mainKeyboard });
+      return;
+    }
+    let periodDates: string[] = [];
+    if (consent.share_period_history === 1) {
+      const rows = await env.DB.prepare("SELECT start_date FROM period_logs WHERE user_id = ? ORDER BY start_date DESC LIMIT 3").bind(user.id).all<{ start_date: string }>();
+      periodDates = rows.results.map(row => row.start_date);
+    }
+    try {
+      const answer = await createGroqAnswer(env, value, periodDates);
+      await sendMessage(env, chatId, answer, { reply_markup: mainKeyboard });
+    } catch (error) {
+      console.error("AI request failed", error instanceof Error ? error.name : "UnknownError");
+      await sendMessage(env, chatId, "AI အဖြေကို ယခုမရနိုင်သေးပါ။ နောက်မှ ထပ်ကြိုးစားပါ။", { reply_markup: mainKeyboard });
+    }
     return;
   }
   await sendMessage(env, chatId, "နားလည်မှု မရှင်းလင်းသေးပါ။ အောက်က menu ကို အသုံးပြုပါ၊ သို့မဟုတ် “👤 ပရိုဖိုင်”, “🩸 ရာသီမှတ်တမ်း”, “📅 ခန့်မှန်းချက်” ကို ရွေးပါ။", { reply_markup: mainKeyboard });
@@ -264,6 +312,16 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
   const user = await ensureUser(env, telegramUserId, callback.from?.first_name);
   if (!user) return;
   switch (callback.data) {
+    case "ai:decline":
+      await sendMessage(env, chatId, "AI ကို မဖွင့်ထားပါ။ ရာသီမှတ်တမ်းကို AI ဆီ မပို့ပါ။", { reply_markup: mainKeyboard });
+      break;
+    case "ai:consent_chat":
+    case "ai:consent_history": {
+      const shareHistory = callback.data === "ai:consent_history" ? 1 : 0;
+      await env.DB.prepare("INSERT INTO ai_consents (user_id, ai_enabled, share_period_history, consented_at, revoked_at) VALUES (?, 1, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'), NULL) ON CONFLICT(user_id) DO UPDATE SET ai_enabled = 1, share_period_history = excluded.share_period_history, consented_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), revoked_at = NULL").bind(user.id, shareHistory).run();
+      await sendMessage(env, chatId, shareHistory ? "AI Chat ဖွင့်ပြီးပါပြီ။ သင်မေးတဲ့အခါ နောက်ဆုံးရာသီစတင်ရက် ၃ ခုအထိကို Groq ဆီပို့မယ်။ ပိတ်ရန် /ai_off ကို ပို့ပါ။" : "AI Chat ဖွင့်ပြီးပါပြီ။ သင်ပို့တဲ့မေးခွန်းသာ Groq ဆီပို့မယ်၊ ရာသီမှတ်တမ်းကို မပို့ပါ။ ပိတ်ရန် /ai_off ကို ပို့ပါ။", { reply_markup: mainKeyboard });
+      break;
+    }
     case "profile:cycle":
       await setState(env, user.id, "profile_cycle");
       await sendMessage(env, chatId, "ပုံမှန် cycle length ဘယ်နှရက်လဲ? 15 မှ 60 ကြား ကိန်းပြည့်ထည့်ပါ။ ဥပမာ 28", { reply_markup: mainKeyboard });

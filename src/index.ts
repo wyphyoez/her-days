@@ -82,7 +82,9 @@ async function telegram(env: Env, method: string, payload: Record<string, unknow
     body: JSON.stringify(payload)
   });
   if (!response.ok) throw new Error(`Telegram API returned ${response.status}`);
-  return response.json();
+  const result: unknown = await response.json();
+  if (isPlainObject(result) && result.ok === false) throw new Error("Telegram API rejected the request");
+  return result;
 }
 async function sendMessage(env: Env, chatId: number, text: string, extra: Record<string, unknown> = {}) {
   return telegram(env, "sendMessage", { chat_id: chatId, text, ...extra });

@@ -51,15 +51,15 @@ app.get("/health", (c) => c.json({ ok: true, service: "her-days-api" }));
 function mainKeyboardFor(gender?: string | null) {
   const keyboard = gender === "female"
     ? [
-        [{ text: "👤 ပရိုဖိုင်", style: "primary" }, { text: "💞 ပါတနာ", style: "success" }],
-        [{ text: "💬 အကူအညီ", style: "primary" }, { text: "🤖 AI Agent", style: "primary" }],
-        [{ text: "🔔 Partner Reminder", style: "success" }],
-        [{ text: "🔒 Privacy", style: "primary" }, { text: "❌ ပယ်ဖျက်မယ်", style: "danger" }]
-      ]
-    : [
         [{ text: "👤 ပရိုဖိုင်", style: "primary" }, { text: "🩸 ရာသီမှတ်တမ်း", style: "success" }],
         [{ text: "📅 ခန့်မှန်းချက်", style: "success" }, { text: "💬 အကူအညီ", style: "primary" }],
         [{ text: "💞 ပါတနာ", style: "success" }, { text: "🤖 AI Agent", style: "primary" }],
+        [{ text: "🔒 Privacy", style: "primary" }, { text: "❌ ပယ်ဖျက်မယ်", style: "danger" }]
+      ]
+    : [
+        [{ text: "👤 ပရိုဖိုင်", style: "primary" }, { text: "💞 ပါတနာ", style: "success" }],
+        [{ text: "💬 အကူအညီ", style: "primary" }, { text: "🤖 AI Agent", style: "primary" }],
+        [{ text: "🔔 Partner Reminder", style: "success" }],
         [{ text: "🔒 Privacy", style: "primary" }, { text: "❌ ပယ်ဖျက်မယ်", style: "danger" }]
       ];
   return { keyboard, resize_keyboard: true, is_persistent: true };

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="./app.js" defer></script>
+  <script src="./pregnancy-tools.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -67,6 +68,35 @@
           <p class="disclaimer">ခန့်မှန်းချက်သာဖြစ်ပြီး ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။</p>
         </section>
 
+
+        <section id="fertility-tools-section" class="section-block fertility-tools-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">CYCLE &amp; PREGNANCY PLANNER</p><h2>Fertility &amp; Pregnancy Tools</h2></div>
+            <span class="heading-icon" aria-hidden="true">♡</span>
+          </div>
+          <p class="field-hint">ရက်စွဲအချက်အလက်များကို ထည့်ပြီး ခန့်မှန်းချက်များကို ကြည့်နိုင်ပါတယ်။ Calculator ထဲက အချက်အလက်တွေကို server ဆီ မပို့ဘဲ ဒီစက်ပေါ်မှာပဲ တွက်ချက်ပါတယ်။</p>
+          <div class="fertility-tool-card">
+            <div class="fertility-tool-title"><span class="fertility-tool-icon">✧</span><div><h3>Ovulation &amp; Fertile Window</h3><p>မျိုးဥကြွေချိန်နှင့် ကိုယ်ဝန်ရနိုင်ခြေများသောကာလ</p></div></div>
+            <label for="fertility-lmp">နောက်ဆုံးရာသီစတင်ရက် (LMP)<input id="fertility-lmp" type="date"></label>
+            <label for="fertility-cycle-length">ပုံမှန်စက်ဝန်း (ရက်)<input id="fertility-cycle-length" type="number" min="15" max="60" value="28"></label>
+            <div id="fertility-result" class="fertility-result" aria-live="polite"><p class="muted">ရက်စွဲထည့်လိုက်ရင် ခန့်မှန်းချက် ပြပေးပါမယ်။</p></div>
+          </div>
+          <div class="fertility-tool-card">
+            <div class="fertility-tool-title"><span class="fertility-tool-icon">♡</span><div><h3>Conception &amp; Pregnancy Calculator</h3><p>ခန့်မှန်းကိုယ်ဝန်တည်ရက်နှင့် ကိုယ်ဝန်အပတ်</p></div></div>
+            <label for="conception-date">သိရှိထားသော conception date (ရှိပါက)<input id="conception-date" type="date"></label>
+            <div id="conception-result" class="fertility-result" aria-live="polite"><p class="muted">Conception date ထည့်ပါက မွေးဖွားမည့်ရက်နှင့် ကိုယ်ဝန်အရွယ်ကို ခန့်မှန်းပေးပါမယ်။</p></div>
+          </div>
+          <div class="fertility-tool-card">
+            <div class="fertility-tool-title"><span class="fertility-tool-icon">☼</span><div><h3>Due Date Calculator</h3><p>နောက်ဆုံးရာသီ သို့မဟုတ် IVF transfer ရက်အပေါ်မူတည်၍ တွက်ချက်ရန်</p></div></div>
+            <label for="due-lmp">နောက်ဆုံးရာသီစတင်ရက် (LMP)<input id="due-lmp" type="date"></label>
+            <div class="calculator-divider"><span>သို့မဟုတ် IVF</span></div>
+            <label for="ivf-transfer-date">IVF embryo transfer date<input id="ivf-transfer-date" type="date"></label>
+            <label for="ivf-embryo-age">Transfer လုပ်ချိန် embryo အသက်<select id="ivf-embryo-age"><option value="5">5-day embryo</option><option value="3">3-day embryo</option></select></label>
+            <div id="due-date-result" class="fertility-result" aria-live="polite"><p class="muted">LMP သို့မဟုတ် IVF transfer ရက်တစ်ခု ထည့်ပါ။</p></div>
+          </div>
+          <p class="disclaimer">ဤရလဒ်များသည် ခန့်မှန်းချက်များသာဖြစ်ပြီး ကိုယ်ဝန်တားရန်၊ ကိုယ်ဝန်ရှိ/မရှိ အတည်ပြုရန် သို့မဟုတ် ဆေးဘက်ဆိုင်ရာဆုံးဖြတ်ချက်အတွက် မသုံးပါနှင့်။ စက်ဝန်းမမှန်ပါက သို့မဟုတ် ကိုယ်ဝန်ရှိနိုင်ပါက ကျန်းမာရေးဝန်ထမ်းနှင့် တိုင်ပင်ပါ။</p>
+        </section>
+
         <section id="periods-section" class="section-block">
           <div class="section-heading">
             <div><p class="eyebrow">YOUR NOTES</p><h2>ရာသီမှတ်တမ်း</h2></div>
@@ -106,6 +136,7 @@
     <nav id="bottom-nav" class="bottom-nav hidden" aria-label="အောက်ခြေ menu">
       <button class="nav-item active" type="button" data-target="home"><span>⌂</span><small>ပင်မ</small></button>
       <button class="nav-item" type="button" data-target="predictions"><span>✧</span><small>ခန့်မှန်းချက်</small></button>
+      <button class="nav-item" type="button" data-target="fertility"><span>✧</span><small>Fertility</small></button>
       <button class="nav-item" type="button" data-target="periods"><span>♡</span><small>မှတ်တမ်း</small></button>
       <button class="nav-item" type="button" data-target="profile"><span>☻</span><small>ပရိုဖိုင်</small></button>
     </nav>

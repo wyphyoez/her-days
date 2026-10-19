@@ -224,8 +224,8 @@
     const male = p.gender === "male";
     const female = p.gender === "female";
     const hideFemaleFeatures = !female;
-    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).classList.toggle("hidden", hideFemaleFeatures));
-    document.querySelectorAll('#bottom-nav [data-target="predictions"], #bottom-nav [data-target="periods"]').forEach(el => el.classList.toggle("hidden", hideFemaleFeatures));
+    ["cycle-dashboard","predictions-section","fertility-tools-section","periods-section"].forEach(id => $(id).classList.toggle("hidden", hideFemaleFeatures));
+    document.querySelectorAll('#bottom-nav [data-target="predictions"], #bottom-nav [data-target="fertility"], #bottom-nav [data-target="periods"]').forEach(el => el.classList.toggle("hidden", hideFemaleFeatures));
     $("partners-panel").querySelector(".field-hint").textContent = male
       ? "ပါတနာထံမှ ရရှိထားသော ဖိတ်ခေါ်ကုဒ်ကို ထည့်ပြီး ချိတ်ဆက်ပါ။ မျှဝေခွင့်ပြုထားသော အချက်အလက်များကိုသာ မြင်နိုင်ပါတယ်။"
       : "ပါတနာကို ဖိတ်ခေါ်ပြီး မျှဝေလိုသော အချက်အလက်ကို ကိုယ်တိုင်ရွေးချယ်ပါ။ ရာသီမှတ်တမ်းမျှဝေမှုကို ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။";
@@ -234,7 +234,7 @@
       : "ပါတနာထံမှ ရရှိထားသော ၈ လုံးကုဒ်";
     $("create-partner-invite").textContent = male ? "＋ ဖိတ်ခေါ်ကုဒ် အသစ်ဖန်တီးရန်" : "＋ ပါတနာဖိတ်ခေါ်ကုဒ် ဖန်တီးရန်";
     $("partners-panel").querySelector("h2").textContent = male ? "ပါတနာနှင့် ချိတ်ဆက်မှု" : "ပါတနာ";
-    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).setAttribute("aria-hidden", String(hideFemaleFeatures)));
+    ["cycle-dashboard","predictions-section","fertility-tools-section","periods-section"].forEach(id => $(id).setAttribute("aria-hidden", String(hideFemaleFeatures)));
     document.body.dataset.profileReady = "true";
   }
   function renderPredictions() {
@@ -415,7 +415,7 @@
     }
   }
   function navigate(target) {
-    const map = { home: "app-view", predictions: "prediction-card", periods: "period-list", profile: "profile-name" };
+    const map = { home: "app-view", predictions: "prediction-card", fertility: "fertility-tools-section", periods: "period-list", profile: "profile-name" };
     document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.target === target));
     if (target === "profile") {
       openProfileModal();
@@ -423,7 +423,7 @@
     }
     const el = $(map[target]);
     if (target === "home") window.scrollTo({ top: 0, behavior: "smooth" });
-    else if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    else if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function bindEvents() {
     $("edit-profile-button").addEventListener("click", openProfileModal);

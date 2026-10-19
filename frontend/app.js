@@ -220,10 +220,12 @@
     $("cycle-length").textContent = (p.cycle_length_days || 28) + " ရက်";
     $("last-period").textContent = formatDate(p.last_period_start);
     $("cycle-hint").textContent = p.last_period_start ? "မှတ်တမ်းတွေကို ပုံမှန်ထည့်ပေးရင် ခန့်မှန်းချက် ပိုအထောက်အကူဖြစ်နိုင်ပါတယ်။" : "ခန့်မှန်းချက်ရဖို့ နောက်ဆုံးရာသီစတင်ရက်ကို ထည့်ပါ။";
-    document.body.dataset.gender = p.gender || "";
+    document.body.dataset.gender = p.gender || "unset";
     const male = p.gender === "male";
-    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).classList.toggle("hidden", male));
-    document.querySelectorAll('#bottom-nav [data-target="predictions"], #bottom-nav [data-target="periods"]').forEach(el => el.classList.toggle("hidden", male));
+    const female = p.gender === "female";
+    const hideFemaleFeatures = !female;
+    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).classList.toggle("hidden", hideFemaleFeatures));
+    document.querySelectorAll('#bottom-nav [data-target="predictions"], #bottom-nav [data-target="periods"]').forEach(el => el.classList.toggle("hidden", hideFemaleFeatures));
     $("partners-panel").querySelector(".field-hint").textContent = male
       ? "ပါတနာထံမှ ရရှိထားသော ဖိတ်ခေါ်ကုဒ်ကို ထည့်ပြီး ချိတ်ဆက်ပါ။ မျှဝေခွင့်ပြုထားသော အချက်အလက်များကိုသာ မြင်နိုင်ပါတယ်။"
       : "ပါတနာကို ဖိတ်ခေါ်ပြီး မျှဝေလိုသော အချက်အလက်ကို ကိုယ်တိုင်ရွေးချယ်ပါ။ ရာသီမှတ်တမ်းမျှဝေမှုကို ပုံမှန်အားဖြင့် ပိတ်ထားပါတယ်။";
@@ -232,7 +234,7 @@
       : "ပါတနာထံမှ ရရှိထားသော ၈ လုံးကုဒ်";
     $("create-partner-invite").textContent = male ? "＋ ဖိတ်ခေါ်ကုဒ် အသစ်ဖန်တီးရန်" : "＋ ပါတနာဖိတ်ခေါ်ကုဒ် ဖန်တီးရန်";
     $("partners-panel").querySelector("h2").textContent = male ? "ပါတနာနှင့် ချိတ်ဆက်မှု" : "ပါတနာ";
-    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).setAttribute("aria-hidden", String(male)));
+    ["cycle-dashboard","predictions-section","periods-section"].forEach(id => $(id).setAttribute("aria-hidden", String(hideFemaleFeatures)));
     document.body.dataset.profileReady = "true";
   }
   function renderPredictions() {

@@ -143,12 +143,19 @@
       const name = escapeHtml(partner.partner_name || "Her days အသုံးပြုသူ");
       const accepted = partner.status === "accepted";
       const status = accepted ? "ချိတ်ဆက်ပြီး" : partner.status === "pending" ? "လက်ခံရန် စောင့်နေသည်" : "ပိတ်ထားသည်";
-      const share = partner.direction === "outgoing" && accepted
-        ? '<label class="partner-share"><input type="checkbox" data-share-partner="' + escapeHtml(partner.id) + '"' + (Number(partner.share_period_data) === 1 ? " checked" : "") + '> ကျွန်ုပ်၏ ရာသီမှတ်တမ်းကို မျှဝေမည်</label>'
-        : (partner.direction === "incoming" && Number(partner.share_period_data) === 1
-          ? '<button class="button button-outline button-full" type="button" data-view-shared="' + escapeHtml(partner.id) + '">မျှဝေထားသော မှတ်တမ်းကြည့်ရန်</button>'
-          : '<p class="field-hint">ရာသီမှတ်တမ်း မျှဝေခြင်းကို ပိုင်ရှင်က သီးခြားခွင့်ပြုမှသာ ကြည့်နိုင်ပါတယ်။</p>');
-      return '<article class="partner-card"><div class="partner-card-top"><div><strong>' + name + '</strong><p class="muted">' + status + '</p></div><button class="mini-button" type="button" data-remove-partner="' + escapeHtml(partner.id) + '" aria-label="ပါတနာဖြုတ်ရန်">×</button></div>' + share + '</article>';
+      const outgoing = partner.direction === "outgoing" && accepted;
+      const incoming = partner.direction === "incoming" && accepted;
+      const share = outgoing
+        ? '<label class="partner-share"><input type="checkbox" data-share-partner="' + escapeHtml(partner.id) + '"' + (Number(partner.share_period_data) === 1 ? " checked" : "") + '> ကျွန်ုပ်၏ ရာသီမှတ်တမ်းကို မျှဝေမည်</label>' +
+          '<label class="partner-share"><input type="checkbox" data-share-pregnancy="' + escapeHtml(partner.id) + '"' + (Number(partner.share_pregnancy_data) === 1 ? " checked" : "") + '> ကိုယ်ဝန်အချက်အလက်နှင့် Appointment မျှဝေမည်</label>'
+        : (incoming && Number(partner.share_period_data) === 1
+          ? '<button class="button button-outline button-full" type="button" data-view-shared="' + escapeHtml(partner.id) + '">မျှဝေထားသော ရာသီမှတ်တမ်းကြည့်ရန်</button>'
+          : '');
+      const pregnancy = incoming && Number(partner.share_pregnancy_data) === 1
+        ? '<button class="button button-outline button-full" type="button" data-view-pregnancy="' + escapeHtml(partner.id) + '">မျှဝေထားသော Pregnancy Data ကြည့်ရန်</button>' +
+          '<label class="partner-share"><input type="checkbox" data-pregnancy-notifications="' + escapeHtml(partner.id) + '"' + (Number(partner.pregnancy_notifications_allowed) === 1 ? " checked" : "") + '> Pregnancy Update / Appointment Notification လက်ခံမည်</label>'
+        : '';
+      return '<article class="partner-card"><div class="partner-card-top"><div><strong>' + name + '</strong><p class="muted">' + status + '</p></div><button class="mini-button" type="button" data-remove-partner="' + escapeHtml(partner.id) + '" aria-label="ပါတနာဖြုတ်ရန်">×</button></div>' + (share || '') + pregnancy + (accepted && !share && !pregnancy ? '<p class="field-hint">ပိုင်ရှင်က မျှဝေခွင့်ပြုထားသော အချက်အလက်များကိုသာ ကြည့်နိုင်ပါတယ်။</p>' : '') + '</article>';
     }).join("");
   }
   async function createPartnerInvite() {
@@ -186,6 +193,37 @@
       await loadPartners();
       showToast(enabled ? "ရာသီမှတ်တမ်း မျှဝေမှု ဖွင့်ပြီးပါပြီ။" : "ရာသီမှတ်တမ်း မျှဝေမှု ပိတ်ပြီးပါပြီ။");
     } catch (error) { showToast(error.message || "ပြောင်းလဲမရပါ။"); await loadPartners(); }
+  }
+  async function togglePregnancySharing(id, enabled) {
+    try {
+      await api("/api/partners/" + encodeURIComponent(id), { method: "PATCH", body: { sharePregnancyData: enabled } });
+      await loadPartners();
+      showToast(enabled ? "Pregnancy အချက်အလက်မျှဝေမှု ဖွင့်ပြီးပါပြီ။ Partner က notification ကို သီးခြားခွင့်ပြုရပါမယ်။" : "Pregnancy အချက်အလက်မျှဝေမှု ပိတ်ပြီးပါပြီ။");
+    } catch (error) { showToast(error.message || "Pregnancy sharing ပြောင်းလဲမရပါ။"); await loadPartners(); }
+  }
+  async function togglePregnancyNotifications(id, enabled) {
+    try {
+      await api("/api/partners/" + encodeURIComponent(id), { method: "PATCH", body: { pregnancyNotificationsAllowed: enabled } });
+      await loadPartners();
+      showToast(enabled ? "Pregnancy notification ဖွင့်ပြီးပါပြီ။" : "Pregnancy notification ပိတ်ပြီးပါပြီ။");
+    } catch (error) { showToast(error.message || "Notification setting ပြောင်းလဲမရပါ။"); await loadPartners(); }
+  }
+  async function viewSharedPregnancy(id) {
+    const target = $("shared-pregnancy");
+    target.classList.remove("hidden");
+    target.innerHTML = '<p class="muted">Pregnancy data ဖတ်နေသည်…</p>';
+    try {
+      const result = await api("/api/partners/" + encodeURIComponent(id) + "/pregnancy");
+      const p = result.profile || {};
+      const date = value => value ? escapeHtml(formatDate(value)) : "မထည့်ရသေး";
+      const items = [
+        ["LMP",p.lmp_date],["Due Date",p.due_date],["Conception Date",p.conception_date],
+        ["IVF Transfer Date",p.ivf_transfer_date],["IVF Embryo Age",p.ivf_embryo_age ? p.ivf_embryo_age + "-day embryo" : null]
+      ];
+      target.innerHTML = '<h3>မျှဝေထားသော Pregnancy Data</h3>' +
+        items.map(([label,value]) => '<article class="partner-card"><strong>' + label + '</strong><p class="muted">' + (label === "IVF Embryo Age" ? escapeHtml(value || "မထည့်ရသေး") : date(value)) + '</p></article>').join("") +
+        '<h3>Appointment များ</h3>' + ((result.appointments || []).length ? result.appointments.map(x => '<article class="partner-card"><strong>' + escapeHtml(x.title) + '</strong><p class="muted">' + date(x.appointment_date) + '</p>' + (x.notes ? '<p>' + escapeHtml(x.notes) + '</p>' : '') + '</article>').join("") : '<p class="muted">Appointment မရှိသေးပါ။</p>');
+    } catch (error) { target.innerHTML = '<p class="form-error">' + escapeHtml(error.message || "Pregnancy data ဖတ်မရပါ။") + '</p>'; }
   }
   async function removePartner(id) {
     if (!window.confirm("ဒီပါတနာချိတ်ဆက်မှုကို ဖြုတ်မှာ သေချာပါသလား?")) return;
@@ -434,8 +472,22 @@
     $("delete-account-button").addEventListener("click", deleteAccount);
     $("create-partner-invite").addEventListener("click", createPartnerInvite);
     $("partner-accept-form").addEventListener("submit", acceptPartnerInvite);
-    $("partner-list").addEventListener("change", event => { const input = event.target.closest("[data-share-partner]"); if (input) togglePartnerSharing(input.dataset.sharePartner, input.checked); });
-    $("partner-list").addEventListener("click", event => { const remove = event.target.closest("[data-remove-partner]"); const view = event.target.closest("[data-view-shared]"); if (remove) removePartner(remove.dataset.removePartner); if (view) viewSharedPeriods(view.dataset.viewShared); });
+    $("partner-list").addEventListener("change", event => {
+      const period = event.target.closest("[data-share-partner]");
+      const pregnancy = event.target.closest("[data-share-pregnancy]");
+      const notify = event.target.closest("[data-pregnancy-notifications]");
+      if (period) togglePartnerSharing(period.dataset.sharePartner, period.checked);
+      if (pregnancy) togglePregnancySharing(pregnancy.dataset.sharePregnancy, pregnancy.checked);
+      if (notify) togglePregnancyNotifications(notify.dataset.pregnancyNotifications, notify.checked);
+    });
+    $("partner-list").addEventListener("click", event => {
+      const remove = event.target.closest("[data-remove-partner]");
+      const view = event.target.closest("[data-view-shared]");
+      const viewPregnancy = event.target.closest("[data-view-pregnancy]");
+      if (remove) removePartner(remove.dataset.removePartner);
+      if (view) viewSharedPeriods(view.dataset.viewShared);
+      if (viewPregnancy) viewSharedPregnancy(viewPregnancy.dataset.viewPregnancy);
+    });
     $("logout-button").addEventListener("click", async () => {
       const button = $("logout-button");
       button.disabled = true;

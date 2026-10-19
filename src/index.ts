@@ -49,7 +49,7 @@ app.get("/", (c) => c.json({ name: c.env.APP_NAME || "Her days", status: "ok" })
 app.get("/health", (c) => c.json({ ok: true, service: "her-days-api" }));
 
 function mainKeyboardFor(gender?: string | null) {
-  const keyboard = gender === "male"
+  const keyboard = gender === "female"
     ? [
         [{ text: "👤 ပရိုဖိုင်", style: "primary" }, { text: "💞 ပါတနာ", style: "success" }],
         [{ text: "💬 အကူအညီ", style: "primary" }, { text: "🤖 AI Agent", style: "primary" }],
@@ -98,24 +98,25 @@ async function sendMessage(env: Env, chatId: number, text: string, extra: Record
 async function answerCallback(env: Env, callbackId: string, text?: string) {
   return telegram(env, "answerCallbackQuery", { callback_query_id: callbackId, text });
 }
-async function registerBotCommands(env: Env) {
+async function registerBotCommands(env: Env, chatId: number, gender: string | null) {
+  const commonCommands = [
+    { command: "start", description: "Bot ကို စတင်အသုံးပြုရန်" },
+    { command: "help", description: "အသုံးပြုနည်း ကြည့်ရန်" },
+    { command: "profile", description: "ပရိုဖိုင် ကြည့်ရန်" },
+    { command: "privacy", description: "ကိုယ်ရေးအချက်အလက် မူဝါဒ" },
+    { command: "ai", description: "AI အကူအညီ ဖွင့်ရန်" },
+    { command: "ai_off", description: "AI ကို ပိတ်ရန်" },
+    { command: "partner_reminders", description: "ပါတနာသတိပေးချက် ဖွင့်ရန်" },
+    { command: "partner_reminders_off", description: "ပါတနာသတိပေးချက် ပိတ်ရန်" },
+    { command: "cancel", description: "လက်ရှိလုပ်ဆောင်ချက် ပယ်ဖျက်ရန်" }
+  ];
+  const commands = gender === "female"
+    ? [...commonCommands, { command: "period", description: "ရာသီမှတ်တမ်း ဖွင့်ရန်" }, { command: "predictions", description: "ခန့်မှန်းချက် ကြည့်ရန်" }]
+    : commonCommands;
   await Promise.all([
-    telegram(env, "setMyCommands", {
-      commands: [
-        { command: "start", description: "Bot ကို စတင်အသုံးပြုရန်" },
-        { command: "help", description: "အသုံးပြုနည်း ကြည့်ရန်" },
-        { command: "profile", description: "ပရိုဖိုင် ကြည့်ရန်" },
-        { command: "period", description: "ရာသီမှတ်တမ်း ဖွင့်ရန်" },
-        { command: "predictions", description: "ခန့်မှန်းချက် ကြည့်ရန်" },
-        { command: "privacy", description: "ကိုယ်ရေးအချက်အလက် မူဝါဒ" },
-        { command: "ai", description: "AI အကူအညီ ဖွင့်ရန်" },
-        { command: "ai_off", description: "AI ကို ပိတ်ရန်" },
-        { command: "partner_reminders", description: "ပါတနာသတိပေးချက် ဖွင့်ရန်" },
-        { command: "partner_reminders_off", description: "ပါတနာသတိပေးချက် ပိတ်ရန်" },
-        { command: "cancel", description: "လက်ရှိလုပ်ဆောင်ချက် ပယ်ဖျက်ရန်" }
-      ]
-    }),
+    telegram(env, "setMyCommands", { commands, scope: { type: "chat", chat_id: chatId } }),
     telegram(env, "setChatMenuButton", {
+      chat_id: chatId,
       menu_button: {
         type: "web_app",
         text: "Her days",
@@ -150,9 +151,12 @@ async function setState(env: Env, userId: string, state: string | null) {
     .bind(state, userId).run();
 }
 async function profileText(env: Env, userId: string) {
-  const user = await env.DB.prepare("SELECT display_name, cycle_length_days, period_length_days, last_period_start FROM users WHERE id = ?")
-    .bind(userId).first<{display_name:string|null;cycle_length_days:number;period_length_days:number;last_period_start:string|null}>();
+  const user = await env.DB.prepare("SELECT display_name, gender, cycle_length_days, period_length_days, last_period_start FROM users WHERE id = ?")
+    .bind(userId).first<{display_name:string|null;gender:string|null;cycle_length_days:number;period_length_days:number;last_period_start:string|null}>();
   if (!user) return "ပရိုဖိုင်ကို မဖတ်နိုင်ပါ။ နောက်မှ ထပ်ကြိုးစားပါ။";
+  if (user.gender !== "female") {
+    return `👤 သင့်ပရိုဖိုင်\nအမည်: ${user.display_name || "မသတ်မှတ်ရသေး"}\nအသုံးပြုမှုပုံစံ: ${user.gender === "male" ? "Male — Partner care" : "မသတ်မှတ်ရသေး"}\n\nပါတနာချိတ်ဆက်မှုနဲ့ ခွင့်ပြုထားသော မျှဝေမှုများကို Mini App မှာ စီမံနိုင်ပါတယ်။`;
+  }
   return `👤 သင့်ပရိုဖိုင်\nအမည်: ${user.display_name || "မသတ်မှတ်ရသေး"}\nCycle length: ${user.cycle_length_days} ရက်\nPeriod length: ${user.period_length_days} ရက်\nနောက်ဆုံးရာသီစတင်ရက်: ${user.last_period_start || "မထည့်ရသေး"}\n\nပြင်ဆင်ရန် အောက်ကရွေးချယ်မှုကို နှိပ်ပါ။`;
 }
 async function periodHistory(env: Env, userId: string) {
@@ -330,7 +334,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
   }
   if (value === "/start" || value === "/help" || value === "💬 အကူအညီ") {
     if (value === "/start") {
-      try { await registerBotCommands(env); }
+      try { await registerBotCommands(env, chatId, user.gender); }
       catch (error) { console.error("Telegram command menu setup failed", error instanceof Error ? error.name : "UnknownError"); }
     }
     await sendMessage(env, chatId,
@@ -339,7 +343,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     return;
   }
   if (value === "👤 ပရိုဖိုင်" || value === "/profile") {
-    await sendMessage(env, chatId, await profileText(env, user.id), { reply_markup: profileKeyboard });
+    await sendMessage(env, chatId, await profileText(env, user.id), { reply_markup: user.gender === "female" ? profileKeyboard : { inline_keyboard: [[{ text: "💞 Mini App ဖွင့်ရန်", web_app: { url: "https://her-days-mini-app.pages.dev" } }]] } });
     return;
   }
   if (value === "🩸 ရာသီမှတ်တမ်း" || value === "/period") {

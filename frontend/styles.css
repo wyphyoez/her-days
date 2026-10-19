@@ -50,3 +50,31 @@ body[data-gender="female"] .bottom-nav { grid-template-columns: repeat(5, minmax
 .calculator-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 11px; margin: 14px 0; }
 .calculator-divider:before, .calculator-divider:after { content: ""; height: 1px; background: var(--line); flex: 1; }
 @media(max-width:360px) { body[data-gender="female"] .bottom-nav { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 1px; } .bottom-nav .nav-item small { font-size: 9px; } .fertility-tool-card { padding: 12px; } }
+
+
+/* Pregnancy tracker and prenatal appointment planner */
+body[data-gender="female"] .bottom-nav { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.pregnancy-tracker-card { background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:16px; margin:12px 0; box-shadow:var(--shadow); }
+.pregnancy-tracker-card label { display:grid; gap:6px; margin:12px 0; color:var(--ink); font-size:12px; font-weight:650; }
+.pregnancy-tracker-card input,.pregnancy-tracker-card textarea { width:100%; min-height:44px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font:inherit; }
+.pregnancy-overview { padding:14px; border-radius:16px; background:#fff5f7; margin-top:12px; }
+.pregnancy-week-number { font-size:26px; font-weight:800; color:var(--rose-dark); margin:0; }
+.pregnancy-progress { height:8px; background:#f0e1e5; border-radius:99px; overflow:hidden; margin:12px 0; }
+.pregnancy-progress span { display:block; height:100%; background:var(--rose); border-radius:99px; }
+.pregnancy-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:12px; }
+.pregnancy-metric { padding:10px; border:1px solid #f0e1e5; border-radius:12px; background:#fff; }
+.pregnancy-metric span { display:block; color:var(--muted); font-size:11px; }
+.pregnancy-metric strong { display:block; margin-top:4px; font-size:13px; }
+.compact-heading { margin-bottom:10px; }
+.compact-heading h3 { margin:0; font-size:16px; }
+.baby-development { background:#fff7f8; border-radius:14px; padding:14px; }
+.baby-development h4 { margin:0 0 7px; font-size:14px; }
+.baby-development p { margin:5px 0; font-size:12px; }
+.prenatal-form { border-bottom:1px solid var(--line); padding-bottom:14px; margin-bottom:14px; }
+.prenatal-appointment { padding:12px; border:1px solid var(--line); border-radius:14px; margin:9px 0; }
+.prenatal-appointment-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.prenatal-appointment strong { font-size:13px; }
+.prenatal-appointment p { margin:5px 0 0; color:var(--muted); font-size:12px; white-space:pre-wrap; }
+.prenatal-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+.prenatal-actions button { border:1px solid var(--line); background:#fff; border-radius:10px; padding:7px 10px; color:var(--ink); font:inherit; font-size:11px; }
+@media(max-width:390px) { body[data-gender="female"] .bottom-nav { gap:0; } .bottom-nav .nav-item small { font-size:9px; } .pregnancy-tracker-card { padding:12px; } }

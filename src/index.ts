@@ -299,7 +299,7 @@ async function handleUserText(env: Env, telegramUserId: number, chatId: number, 
     await sendMessage(env, chatId, "Partner Reminder ကို စီမံရန် /partner_reminders ပို့ပါ။ ပို့မည့်အချက်အလက်အတွက် ပါတနာ၏ သဘောတူညီချက် လိုအပ်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
-  if (user.gender === "male" && ["/period", "/predictions", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်"].includes(value)) {
+  if (user.gender !== "female" && ["/period", "/predictions", "🩸 ရာသီမှတ်တမ်း", "📅 ခန့်မှန်းချက်"].includes(value)) {
     await sendMessage(env, chatId, "ဒီလုပ်ဆောင်ချက်က Female profile အတွက်ပါ။ Partner ချိတ်ဆက်မှုနဲ့ ခွင့်ပြုထားတဲ့ အချက်အလက်များကို Mini App မှာ ကြည့်နိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }
@@ -448,7 +448,7 @@ async function handleCallback(env: Env, callback: TelegramCallback) {
     return;
   }
 
-  if (user.gender === "male" && /^(period:|profile:(cycle|periodLength|lastPeriod))/.test(callback.data || "")) {
+  if (user.gender !== "female" && /^(period:|profile:(cycle|periodLength|lastPeriod))/.test(callback.data || "")) {
     await sendMessage(env, chatId, "ဒီလုပ်ဆောင်ချက်က Female profile အတွက်ပါ။ Partner ဆိုင်ရာလုပ်ဆောင်ချက်များကို Mini App မှာ အသုံးပြုနိုင်ပါတယ်။", { reply_markup: mainKeyboardFor(user.gender) });
     return;
   }

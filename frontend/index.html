@@ -10,6 +10,7 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="./app.js" defer></script>
   <script src="./pregnancy-tools.js" defer></script>
+  <script src="./pregnancy-tracker.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -97,6 +98,37 @@
           <p class="disclaimer">ဤရလဒ်များသည် ခန့်မှန်းချက်များသာဖြစ်ပြီး ကိုယ်ဝန်တားရန်၊ ကိုယ်ဝန်ရှိ/မရှိ အတည်ပြုရန် သို့မဟုတ် ဆေးဘက်ဆိုင်ရာဆုံးဖြတ်ချက်အတွက် မသုံးပါနှင့်။ စက်ဝန်းမမှန်ပါက သို့မဟုတ် ကိုယ်ဝန်ရှိနိုင်ပါက ကျန်းမာရေးဝန်ထမ်းနှင့် တိုင်ပင်ပါ။</p>
         </section>
 
+
+        <section id="pregnancy-tracker-section" class="section-block pregnancy-tracker-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">YOUR PREGNANCY JOURNEY</p><h2>Pregnancy Tracker</h2></div>
+            <span class="heading-icon" aria-hidden="true">♡</span>
+          </div>
+          <p class="field-hint">နောက်ဆုံးရာသီစတင်ရက် (LMP) သို့မဟုတ် ခန့်မှန်းမွေးဖွားရက်ကို ထည့်ပြီး ကိုယ်ဝန်အပတ်၊ Trimester နဲ့ အထွေထွေဖွံ့ဖြိုးမှုအချက်အလက်တွေကို ကြည့်ပါ။</p>
+          <div class="pregnancy-tracker-card">
+            <label for="pregnancy-lmp">နောက်ဆုံးရာသီစတင်ရက် (LMP)<input id="pregnancy-lmp" type="date"></label>
+            <div class="calculator-divider"><span>သို့မဟုတ်</span></div>
+            <label for="pregnancy-edd">ဆရာဝန်သတ်မှတ်ထားသော Due Date<input id="pregnancy-edd" type="date"></label>
+            <div id="pregnancy-overview" class="pregnancy-overview" aria-live="polite"><p class="muted">ရက်စွဲထည့်ပါက ကိုယ်ဝန်အရွယ်ကို ပြသပေးပါမယ်။</p></div>
+          </div>
+          <div class="pregnancy-tracker-card">
+            <div class="section-heading compact-heading"><div><p class="eyebrow">WEEK BY WEEK</p><h3>Baby Development</h3></div></div>
+            <div id="baby-development" class="baby-development"><p class="muted">ကိုယ်ဝန်အပတ်တွက်ချက်ပြီးမှ အချက်အလက်ပြသပါမယ်။</p></div>
+          </div>
+          <div class="pregnancy-tracker-card">
+            <div class="section-heading compact-heading"><div><p class="eyebrow">PRENATAL CARE</p><h3>Appointment Planner</h3></div></div>
+            <p class="field-hint">ဆေးခန်းပြရမည့်ရက်၊ စစ်ဆေးမှု သို့မဟုတ် မေးမြန်းရန်အချက်များကို မှတ်ထားနိုင်ပါတယ်။ Reminder ကို သင့်စက်၏ Calendar ထဲသို့ ထည့်ရန် Export လုပ်နိုင်ပါတယ်။</p>
+            <form id="prenatal-form" class="prenatal-form">
+              <label for="prenatal-title">ချိန်းဆိုမှုအမည်<input id="prenatal-title" type="text" maxlength="100" placeholder="ဥပမာ — Antenatal checkup" required></label>
+              <label for="prenatal-date">ရက်စွဲ<input id="prenatal-date" type="date" required></label>
+              <label for="prenatal-notes">မှတ်စု (မဖြစ်မနေမဟုတ်)<textarea id="prenatal-notes" rows="2" maxlength="500" placeholder="ဆရာဝန်ကို မေးရန်…"></textarea></label>
+              <button class="button button-primary button-full" type="submit">ချိန်းဆိုမှု သိမ်းရန်</button>
+            </form>
+            <div id="prenatal-appointments" class="prenatal-appointments"><p class="muted">ချိန်းဆိုမှု မရှိသေးပါ။</p></div>
+          </div>
+          <p class="disclaimer">ကိုယ်ဝန်အပတ်နှင့် ကလေးဖွံ့ဖြိုးမှုအချက်အလက်များသည် အထွေထွေခန့်မှန်းချက်များသာ ဖြစ်ပါတယ်။ ကိုယ်ဝန်စောင့်ရှောက်မှုနှင့် စစ်ဆေးချိန်များအတွက် သင့်ဆရာဝန်၏ အကြံပြုချက်ကို လိုက်နာပါ။ ဒီ Tracker သည် ဆေးဘက်ဆိုင်ရာစစ်ဆေးမှုကို အစားမထိုးပါ။</p>
+        </section>
+
         <section id="periods-section" class="section-block">
           <div class="section-heading">
             <div><p class="eyebrow">YOUR NOTES</p><h2>ရာသီမှတ်တမ်း</h2></div>
@@ -137,6 +169,7 @@
       <button class="nav-item active" type="button" data-target="home"><span>⌂</span><small>ပင်မ</small></button>
       <button class="nav-item" type="button" data-target="predictions"><span>✧</span><small>ခန့်မှန်းချက်</small></button>
       <button class="nav-item" type="button" data-target="fertility"><span>✧</span><small>Fertility</small></button>
+      <button class="nav-item" type="button" data-target="pregnancy"><span>♡</span><small>Pregnancy</small></button>
       <button class="nav-item" type="button" data-target="periods"><span>♡</span><small>မှတ်တမ်း</small></button>
       <button class="nav-item" type="button" data-target="profile"><span>☻</span><small>ပရိုဖိုင်</small></button>
     </nav>

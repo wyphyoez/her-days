@@ -914,11 +914,90 @@ app.delete("/api/periods/:id", async (c) => {
 
 /** Export the authenticated user's own records only. */
 
+
+
+async function notifyPregnancyPartners(env: Env, ownerUserId: string, kind: "profile" | "appointment") {
+  try {
+    const rows = await env.DB.prepare("SELECT partner.telegram_user_id AS telegram_user_id FROM partner_links p JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? AND p.status = 'accepted' AND p.share_pregnancy_data = 1 AND p.pregnancy_notifications_allowed = 1 AND partner.telegram_user_id IS NOT NULL").bind(ownerUserId).all<{telegram_user_id:string}>();
+    const message = kind === "profile" ? "🤍 သင့်ပါတနာက Her days မှာ Pregnancy အချက်အလက်ကို update လုပ်ထားပါတယ်။ ခွင့်ပြုထားတဲ့ မျှဝေထားသောအချက်အလက်များကို Mini App ရဲ့ Partner နေရာမှာ ကြည့်နိုင်ပါတယ်။" : "📅 သင့်ပါတနာက Her days မှာ prenatal appointment အသစ်တစ်ခု မှတ်တမ်းတင်ထားပါတယ်။ ခွင့်ပြုထားတဲ့ အချက်အလက်များကို Mini App ရဲ့ Partner နေရာမှာ ကြည့်နိုင်ပါတယ်။";
+    for (const row of rows.results) {
+      try { const chatId=Number(row.telegram_user_id); if (Number.isSafeInteger(chatId) && chatId > 0) await sendMessage(env,chatId,message); }
+      catch (error) { console.error("Pregnancy partner notification failed", error instanceof Error ? error.name : "UnknownError"); }
+    }
+  } catch (error) { console.error("Pregnancy partner lookup failed", error instanceof Error ? error.name : "UnknownError"); }
+}
+
+/** Pregnancy profile is stored in D1; partner access requires explicit owner sharing. */
+app.get("/api/pregnancy/profile", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  const profile = await c.env.DB.prepare("SELECT lmp_date, due_date, conception_date, ivf_transfer_date, ivf_embryo_age, updated_at FROM pregnancy_profiles WHERE user_id = ?").bind(userId).first();
+  return c.json({ profile: profile || null });
+});
+app.put("/api/pregnancy/profile", async (c) => {
+  const userId = await apiUserId(c);
+  if (!userId) return jsonError(c, 401, "Unauthorized");
+  let body: unknown; try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
+  if (!isPlainObject(body)) return jsonError(c, 400, "Invalid profile");
+  const fields = ["lmpDate","dueDate","conceptionDate","ivfTransferDate"] as const;
+  const values: Record<string,string|null> = {};
+  for (const field of fields) {
+    const value = body[field];
+    if (value !== undefined && value !== null && value !== "" && (typeof value !== "string" || !isIsoDate(value))) return jsonError(c, 400, field + " must be a valid YYYY-MM-DD date");
+    values[field] = typeof value === "string" && value ? value : null;
+  }
+  const age = body.ivfEmbryoAge;
+  if (age !== undefined && age !== null && age !== "" && age !== 3 && age !== 5) return jsonError(c, 400, "ivfEmbryoAge must be 3 or 5");
+  if (values.lmpDate && values.dueDate) return jsonError(c, 400, "Provide LMP or due date, not both");
+  if (values.ivfTransferDate && (values.lmpDate || values.dueDate)) return jsonError(c, 400, "Provide either LMP/due date or IVF transfer date");
+  try {
+    await c.env.DB.prepare("INSERT INTO pregnancy_profiles (user_id,lmp_date,due_date,conception_date,ivf_transfer_date,ivf_embryo_age,updated_at) VALUES (?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id) DO UPDATE SET lmp_date=excluded.lmp_date,due_date=excluded.due_date,conception_date=excluded.conception_date,ivf_transfer_date=excluded.ivf_transfer_date,ivf_embryo_age=excluded.ivf_embryo_age,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+      .bind(userId,values.lmpDate,values.dueDate,values.conceptionDate,values.ivfTransferDate,age === 3 || age === 5 ? age : null).run();
+    await notifyPregnancyPartners(c.env, userId, "profile");
+    const profile = await c.env.DB.prepare("SELECT lmp_date, due_date, conception_date, ivf_transfer_date, ivf_embryo_age, updated_at FROM pregnancy_profiles WHERE user_id = ?").bind(userId).first();
+    return c.json({ ok:true, profile });
+  } catch (error) { console.error("Pregnancy profile save failed", error instanceof Error ? error.name : "UnknownError"); return jsonError(c,500,"Could not save pregnancy profile"); }
+});
+app.get("/api/prenatal/appointments", async (c) => {
+  const userId = await apiUserId(c); if (!userId) return jsonError(c,401,"Unauthorized");
+  const rows = await c.env.DB.prepare("SELECT id,title,appointment_date,notes,created_at,updated_at FROM prenatal_appointments WHERE user_id = ? ORDER BY appointment_date ASC LIMIT 100").bind(userId).all();
+  return c.json({ appointments: rows.results || [] });
+});
+app.post("/api/prenatal/appointments", async (c) => {
+  const userId = await apiUserId(c); if (!userId) return jsonError(c,401,"Unauthorized");
+  let body: unknown; try { body = await c.req.json(); } catch { return jsonError(c,400,"Invalid JSON body"); }
+  if (!isPlainObject(body) || typeof body.title !== "string" || !body.title.trim() || body.title.trim().length > 100 || typeof body.date !== "string" || !isIsoDate(body.date)) return jsonError(c,400,"Valid appointment title and date are required");
+  if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== "string" || body.notes.length > 500)) return jsonError(c,400,"Appointment notes must be 500 characters or fewer");
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare("INSERT INTO prenatal_appointments (id,user_id,title,appointment_date,notes) VALUES (?,?,?,?,?)").bind(id,userId,body.title.trim(),body.date,typeof body.notes === "string" ? body.notes.trim() : null).run();
+    await notifyPregnancyPartners(c.env,userId,"appointment");
+    const appointment = await c.env.DB.prepare("SELECT id,title,appointment_date,notes,created_at,updated_at FROM prenatal_appointments WHERE id = ? AND user_id = ?").bind(id,userId).first();
+    return c.json({ok:true,appointment},201);
+  } catch (error) { console.error("Prenatal appointment save failed", error instanceof Error ? error.name : "UnknownError"); return jsonError(c,500,"Could not save appointment"); }
+});
+app.delete("/api/prenatal/appointments/:id", async (c) => {
+  const userId = await apiUserId(c); if (!userId) return jsonError(c,401,"Unauthorized");
+  const result = await c.env.DB.prepare("DELETE FROM prenatal_appointments WHERE id = ? AND user_id = ?").bind(c.req.param("id"),userId).run();
+  if (!result.meta.changes) return jsonError(c,404,"Appointment not found");
+  return c.json({ok:true});
+});
+app.get("/api/partners/:id/pregnancy", async (c) => {
+  const userId = await apiUserId(c); if (!userId) return jsonError(c,401,"Unauthorized");
+  const link = await c.env.DB.prepare("SELECT owner_user_id FROM partner_links WHERE id = ? AND partner_user_id = ? AND status = 'accepted' AND share_pregnancy_data = 1").bind(c.req.param("id"),userId).first<{owner_user_id:string}>();
+  if (!link) return jsonError(c,403,"Partner has not shared pregnancy data");
+  const [profile,appointments] = await Promise.all([
+    c.env.DB.prepare("SELECT lmp_date,due_date,conception_date,ivf_transfer_date,ivf_embryo_age,updated_at FROM pregnancy_profiles WHERE user_id = ?").bind(link.owner_user_id).first(),
+    c.env.DB.prepare("SELECT title,appointment_date,notes FROM prenatal_appointments WHERE user_id = ? ORDER BY appointment_date ASC LIMIT 100").bind(link.owner_user_id).all()
+  ]);
+  return c.json({profile:profile || null,appointments:appointments.results || []});
+});
+
 app.get("/api/partners", async (c) => {
   const userId = await apiUserId(c);
   if (!userId) return jsonError(c, 401, "Unauthorized");
   try {
-    const rows = await c.env.DB.prepare("SELECT p.id, p.owner_user_id, p.partner_user_id, p.status, p.share_period_data, p.created_at, p.accepted_at, CASE WHEN p.owner_user_id = ? THEN partner.display_name ELSE owner.display_name END AS partner_name, CASE WHEN p.owner_user_id = ? THEN 'outgoing' ELSE 'incoming' END AS direction FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? OR p.partner_user_id = ? ORDER BY p.created_at DESC LIMIT 50").bind(userId, userId, userId, userId).all();
+    const rows = await c.env.DB.prepare("SELECT p.id, p.owner_user_id, p.partner_user_id, p.status, p.share_period_data, p.share_pregnancy_data, p.pregnancy_notifications_allowed, p.created_at, p.accepted_at, CASE WHEN p.owner_user_id = ? THEN partner.display_name ELSE owner.display_name END AS partner_name, CASE WHEN p.owner_user_id = ? THEN 'outgoing' ELSE 'incoming' END AS direction FROM partner_links p JOIN users owner ON owner.id = p.owner_user_id JOIN users partner ON partner.id = p.partner_user_id WHERE p.owner_user_id = ? OR p.partner_user_id = ? ORDER BY p.created_at DESC LIMIT 50").bind(userId, userId, userId, userId).all();
     return c.json({ partners: rows.results || [] });
   } catch (error) { console.error("Partner list failed", error instanceof Error ? error.name : "UnknownError"); return jsonError(c, 500, "Could not load partners"); }
 });
@@ -954,14 +1033,28 @@ app.post("/api/partners/accept", async (c) => {
 app.patch("/api/partners/:id", async (c) => {
   const userId = await apiUserId(c); if (!userId) return jsonError(c, 401, "Unauthorized");
   let body: unknown; try { body = await c.req.json(); } catch { return jsonError(c, 400, "Invalid JSON body"); }
-  if (!isPlainObject(body) || typeof body.sharePeriodData !== "boolean") return jsonError(c, 400, "sharePeriodData must be true or false");
-  // Revoking data sharing also revokes reminder permission. If sharing is enabled again later,
-  // the partner must explicitly consent to reminders again; old consent must not silently resume.
+  if (!isPlainObject(body)) return jsonError(c,400,"Invalid partner settings");
+  const id = c.req.param("id");
+  if (typeof body.sharePregnancyData === "boolean") {
+    const result = body.sharePregnancyData
+      ? await c.env.DB.prepare("UPDATE partner_links SET share_pregnancy_data = 1 WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(id,userId).run()
+      : await c.env.DB.prepare("UPDATE partner_links SET share_pregnancy_data = 0, pregnancy_notifications_allowed = 0 WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(id,userId).run();
+    if (!result.meta.changes) return jsonError(c,404,"Accepted partner link not found");
+    return c.json({ok:true,sharePregnancyData:body.sharePregnancyData});
+  }
+  if (typeof body.pregnancyNotificationsAllowed === "boolean") {
+    const result = body.pregnancyNotificationsAllowed
+      ? await c.env.DB.prepare("UPDATE partner_links SET pregnancy_notifications_allowed = 1 WHERE id = ? AND partner_user_id = ? AND status = 'accepted' AND share_pregnancy_data = 1").bind(id,userId).run()
+      : await c.env.DB.prepare("UPDATE partner_links SET pregnancy_notifications_allowed = 0 WHERE id = ? AND partner_user_id = ? AND status = 'accepted'").bind(id,userId).run();
+    if (!result.meta.changes) return jsonError(c,403,"Partner must share pregnancy data before notifications can be enabled");
+    return c.json({ok:true,pregnancyNotificationsAllowed:body.pregnancyNotificationsAllowed});
+  }
+  if (typeof body.sharePeriodData !== "boolean") return jsonError(c,400,"Unknown partner setting");
   const result = body.sharePeriodData
-    ? await c.env.DB.prepare("UPDATE partner_links SET share_period_data = 1 WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(c.req.param("id"), userId).run()
-    : await c.env.DB.prepare("UPDATE partner_links SET share_period_data = 0, partner_reminders_allowed = 0, remind_upcoming = 0, remind_started = 0, reminder_consent_requested_at = NULL WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(c.req.param("id"), userId).run();
-  if (!result.meta.changes) return jsonError(c, 404, "Accepted partner link not found");
-  return c.json({ ok: true, sharePeriodData: body.sharePeriodData, reminderConsentRequired: body.sharePeriodData });
+    ? await c.env.DB.prepare("UPDATE partner_links SET share_period_data = 1 WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(id,userId).run()
+    : await c.env.DB.prepare("UPDATE partner_links SET share_period_data = 0, partner_reminders_allowed = 0, remind_upcoming = 0, remind_started = 0, reminder_consent_requested_at = NULL WHERE id = ? AND owner_user_id = ? AND status = 'accepted'").bind(id,userId).run();
+  if (!result.meta.changes) return jsonError(c,404,"Accepted partner link not found");
+  return c.json({ok:true,sharePeriodData:body.sharePeriodData,reminderConsentRequired:body.sharePeriodData});
 });
 app.get("/api/partners/:id/periods", async (c) => {
   const userId = await apiUserId(c); if (!userId) return jsonError(c, 401, "Unauthorized");

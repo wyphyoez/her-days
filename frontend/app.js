@@ -6,6 +6,31 @@
   const state = { token: "", profile: null, periods: [], predictions: null, partners: [], busy: false };
   const tokenKey = "her-days-session-token";
   let toastTimer;
+  let modalTrigger = null;
+  let calendarMonth = Number(dateToday().slice(5,7)) - 1;
+  let calendarYear = Number(dateToday().slice(0,4));
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function haptic(kind) {
+    try {
+      if (!tg || !tg.isVersionAtLeast || !tg.isVersionAtLeast('6.1')) return;
+      if (kind === 'selection') tg.HapticFeedback?.selectionChanged();
+      else tg.HapticFeedback?.notificationOccurred(kind);
+    } catch (_) { /* Unsupported clients must remain usable. */ }
+  }
+  function syncBackButton() {
+    try {
+      if (!tg?.isVersionAtLeast?.('6.1')) return;
+      if (document.querySelector('.modal:not(.hidden)')) tg.BackButton?.show();
+      else tg.BackButton?.hide();
+    } catch (_) {}
+  }
+  function syncSafeArea() {
+    ['top','bottom','left','right'].forEach(side => {
+      const safe = Math.max(0, Number(tg?.safeAreaInset?.[side]) || 0);
+      const content = Math.max(0, Number(tg?.contentSafeAreaInset?.[side]) || 0);
+      document.documentElement.style.setProperty('--tg-safe-' + side, (safe + content) + 'px');
+    });
+  }
 
   function setStatus(text, kind) {
     const el = $("connection-status");
@@ -33,13 +58,18 @@
     el.classList.add("hidden");
   }
   function openModal(id) {
+    modalTrigger = document.activeElement;
     clearError(id === "profile-modal" ? "profile-form-error" : "period-form-error");
     $(id).classList.remove("hidden");
     document.body.style.overflow = "hidden";
+    syncBackButton();
+    $(id).querySelector('button, input, select, textarea')?.focus({ preventScroll: true });
   }
   function closeModal(id) {
     $(id).classList.add("hidden");
     document.body.style.overflow = "";
+    syncBackButton();
+    modalTrigger?.focus({ preventScroll: true });
   }
   function setBusy(form, busy, label) {
     const button = form.querySelector('button[type="submit"]');
@@ -273,9 +303,31 @@
     $("create-partner-invite").textContent = male ? "＋ ဖိတ်ခေါ်ကုဒ် အသစ်ဖန်တီးရန်" : "＋ ပါတနာဖိတ်ခေါ်ကုဒ် ဖန်တီးရန်";
     $("partners-panel").querySelector("h2").textContent = male ? "ပါတနာနှင့် ချိတ်ဆက်မှု" : "ပါတနာ";
     ["cycle-dashboard","predictions-section","fertility-tools-section","pregnancy-tracker-section","periods-section"].forEach(id => $(id).setAttribute("aria-hidden", String(hideFemaleFeatures)));
+    renderCycleVisual();
     document.body.dataset.profileReady = "true";
   }
+  function renderCycleVisual() {
+    const p = state.profile || {};
+    const day = HerDaysUX.cycleDay(p.last_period_start, dateToday());
+    const length = p.cycle_length_days || 28;
+    $('cycle-day').textContent = day === null ? '—' : String(day);
+    $('cycle-day-caption').textContent = day === null ? 'ရက်စွဲထည့်ပါ' : 'ရက်မြောက်';
+    $('cycle-ring').setAttribute('aria-label', day === null ? 'စက်ဝန်းစတင်ရက် မထည့်ရသေးပါ' : 'စက်ဝန်း ' + day + ' ရက်မြောက်');
+    const progress = day === null ? 0 : Math.min(day / length, 1) * 478;
+    $('ring-progress').setAttribute('stroke-dasharray', progress + ' 478');
+    $('cycle-progress-note').textContent = day > length ? 'ပုံမှန်စက်ဝန်းရက်ထက် ကျော်နေပါတယ်။ ရက်စွဲမှတ်တမ်းကို စစ်ပါ။' : 'စတင်ရက်မှ ယနေ့အထိ ရက်အရေအတွက်ပါ။';
+  }
+  function renderCalendar() {
+    $('calendar-title').textContent = new Intl.DateTimeFormat('my-MM', { month:'long', year:'numeric', timeZone:'UTC' }).format(new Date(Date.UTC(calendarYear, calendarMonth, 1)));
+    const { offset, days } = HerDaysUX.calendarDays(calendarYear, calendarMonth);
+    const labels = { recorded:'ရာသီမှတ်တမ်း', predicted:'ခန့်မှန်းရာသီစတင်ရက်', fertile:'Fertile window', ovulation:'ခန့်မှန်းမျိုးဥကြွေရက်' };
+    $('calendar-days').innerHTML = '<span aria-hidden="true"></span>'.repeat(offset) + days.map(date => {
+      const kind = HerDaysUX.dateKind(date, state.periods, state.predictions);
+      return '<div role="listitem" class="calendar-day ' + kind + (date === dateToday() ? ' today' : '') + '" aria-label="' + escapeHtml(formatDate(date) + (kind ? ' · ' + labels[kind] : '') + (date === dateToday() ? ' · ယနေ့' : '')) + '"' + (date === dateToday() ? ' aria-current="date"' : '') + '>' + Number(date.slice(8)) + '</div>';
+    }).join('');
+  }
   function renderPredictions() {
+    renderCalendar();
     const p = state.predictions;
     if (!p || !p.available) {
       $("prediction-card").innerHTML = '<div class="empty-state"><span class="empty-icon">✧</span><p>' + escapeHtml((p && p.message) || "ခန့်မှန်းချက်ကြည့်ဖို့ ရာသီစတင်ရက်ကို အရင်ထည့်ပါ။") + '</p><button id="prediction-profile-button" class="button button-primary" type="button">ရက်ထည့်ရန်</button></div>';
@@ -366,6 +418,7 @@
       }
       closeModal("profile-modal");
       await refreshAll();
+      haptic("success");
       showToast("ပရိုဖိုင် သိမ်းပြီးပါပြီ။");
     } catch (error) {
       showError("profile-form-error", error.message || "သိမ်းမရပါ။ ပြန်ကြိုးစားပါ။");
@@ -389,6 +442,7 @@
       await api("/api/periods", { method: "POST", body });
       closeModal("period-modal");
       await refreshAll();
+      haptic("success");
       showToast("ရာသီမှတ်တမ်း သိမ်းပြီးပါပြီ။");
     } catch (error) {
       showError("period-form-error", error.message || "မှတ်တမ်းသိမ်းမရပါ။ ပြန်ကြိုးစားပါ။");
@@ -454,17 +508,35 @@
   }
   function navigate(target) {
     const map = { home: "app-view", predictions: "prediction-card", fertility: "fertility-tools-section", pregnancy: "pregnancy-tracker-section", periods: "period-list", profile: "profile-name" };
-    document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.target === target));
+    haptic('selection');
+    document.querySelectorAll('.nav-item').forEach(button => {
+      const active = button.dataset.target === target;
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
     if (target === "profile") {
       openProfileModal();
       return;
     }
     const el = $(map[target]);
-    if (target === "home") window.scrollTo({ top: 0, behavior: "smooth" });
-    else if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (target === "home") window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+    else if (el) el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }
   function bindEvents() {
-    $("edit-profile-button").addEventListener("click", openProfileModal);
+    ['prev','next'].forEach(direction => $('calendar-' + direction).addEventListener('click', () => {
+      const next = new Date(Date.UTC(calendarYear, calendarMonth + (direction === 'prev' ? -1 : 1), 1));
+      calendarYear = next.getUTCFullYear(); calendarMonth = next.getUTCMonth();
+      renderCalendar(); haptic('selection');
+    }));
+    syncSafeArea();
+    if (tg?.isVersionAtLeast?.('6.1')) tg.BackButton?.onClick(() => {
+      const modal = document.querySelector('.modal:not(.hidden)');
+      if (modal) closeModal(modal.id);
+    });
+    tg?.onEvent?.('safeAreaChanged', syncSafeArea);
+    tg?.onEvent?.('contentSafeAreaChanged', syncSafeArea);
+    $('edit-profile-button').addEventListener("click", openProfileModal);
     $("add-period-button").addEventListener("click", openPeriodModal);
     $("profile-form").addEventListener("submit", submitProfile);
     $("period-form").addEventListener("submit", submitPeriod);
@@ -516,6 +588,15 @@
       if ($("period-end-input").value && $("period-end-input").value < $("period-start-input").value) $("period-end-input").value = "";
     });
     document.addEventListener("keydown", event => {
+      if (event.key === 'Tab') {
+        const modal = document.querySelector('.modal:not(.hidden)');
+        if (modal) {
+          const controls = Array.from(modal.querySelectorAll('button, input, select, textarea, a[href]')).filter(el => !el.disabled && el.getClientRects().length);
+          const first = controls[0], last = controls[controls.length - 1];
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+        }
+      }
       if (event.key === "Escape") document.querySelectorAll(".modal:not(.hidden)").forEach(el => closeModal(el.id));
     });
   }

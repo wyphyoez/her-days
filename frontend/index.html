@@ -8,6 +8,7 @@
   <title>Her days</title>
   <link rel="stylesheet" href="./styles.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="./ux.js" defer></script>
   <script src="./app.js" defer></script>
   <script src="./pregnancy-tools.js" defer></script>
   <script src="./pregnancy-tracker.js" defer></script>
@@ -50,6 +51,13 @@
             </div>
             <span class="cycle-icon" aria-hidden="true">♡</span>
           </div>
+          <div class="cycle-visual">
+            <div class="cycle-ring" role="img" aria-label="စက်ဝန်းရက်" id="cycle-ring">
+              <svg viewBox="0 0 180 180" aria-hidden="true"><circle class="ring-track" cx="90" cy="90" r="76"/><circle id="ring-progress" class="ring-progress" cx="90" cy="90" r="76" stroke-dasharray="0 478"/></svg>
+              <div class="ring-label"><span>စက်ဝန်းရက်</span><strong id="cycle-day">—</strong><small id="cycle-day-caption">ရက်စွဲထည့်ပါ</small></div>
+            </div>
+            <div class="cycle-note"><span class="card-overline">A LITTLE CARE, EVERY DAY</span><p>သင့်ခန္ဓာကိုယ်ကို<br>နားလည်ဖို့ စတင်ပါ။</p><span id="cycle-progress-note">ခန့်မှန်းချက်သာ ဖြစ်ပါတယ်။</span></div>
+          </div>
           <div id="cycle-summary" class="cycle-summary">
             <div class="summary-item"><span class="summary-label">Cycle length</span><strong id="cycle-length">28 ရက်</strong></div>
             <div class="summary-item"><span class="summary-label">နောက်ဆုံးစတင်ရက်</span><strong id="last-period">မထည့်ရသေး</strong></div>
@@ -66,6 +74,12 @@
           <div id="prediction-card" class="prediction-card">
             <div class="empty-state"><span class="empty-icon">✧</span><p>ခန့်မှန်းချက်ကြည့်ဖို့ ရာသီစတင်ရက်ကို အရင်ထည့်ပါ။</p></div>
           </div>
+          <section class="cycle-calendar" aria-labelledby="calendar-title">
+            <div class="calendar-heading"><button id="calendar-prev" type="button" class="icon-button" aria-label="ယခင်လ">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" class="icon-button" aria-label="နောက်လ">›</button></div>
+            <div class="calendar-weekdays" aria-hidden="true"><span>တ</span><span>အ</span><span>ဗ</span><span>က</span><span>သ</span><span>စ</span><span>န</span></div>
+            <div id="calendar-days" class="calendar-days" role="list" aria-label="စက်ဝန်းပြက္ခဒိန်"></div>
+            <div class="calendar-legend"><span class="legend-recorded">မှတ်တမ်း</span><span class="legend-predicted">ခန့်မှန်းရာသီ</span><span class="legend-fertile">Fertile window</span><span class="legend-ovulation">ခန့်မှန်းမျိုးဥကြွေရက်</span></div>
+          </section>
           <p class="disclaimer">ခန့်မှန်းချက်သာဖြစ်ပြီး ကိုယ်ဝန်တားနည်းအဖြစ် မယုံကြည်ပါနှင့်။</p>
         </section>
 
